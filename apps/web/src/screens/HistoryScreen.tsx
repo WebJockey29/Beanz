@@ -1,0 +1,110 @@
+import { useState } from 'react';
+import { useNavigate, Link } from 'react-router';
+import { ScreenHeader } from '../components/ScreenHeader';
+import { Segmented } from '../components/Segmented';
+import { EmptyState, ErrorState, Skeleton } from '../components/States';
+import { TrendChart } from '../components/TrendChart';
+import { useViewState } from '../lib/demo';
+import { formatDay, formatSetting, TAG_LABEL } from '../lib/format';
+import { activeMachineId, bags, findBean, machines, shots } from '../mock/data';
+
+export function HistoryScreen() {
+  const view = useViewState();
+  const navigate = useNavigate();
+  const [machineId, setMachineId] = useState<string>(activeMachineId);
+  const machine = machines.find((m) => m.id === machineId)!;
+  const machineShots = shots.filter((s) => s.machineId === machineId);
+  const points = machineShots
+    .filter((s) => s.timeS != null && s.predictedTime != null)
+    .map((s) => ({ at: s.pulledAt, error: Math.abs(s.timeS! - s.predictedTime!) }));
+  const first = points[0];
+  const recent = points.slice(-3);
+  const recentAvg = recent.reduce((a, p) => a + p.error, 0) / Math.max(1, recent.length);
+  const empty = view === 'empty' || machineShots.length === 0;
+
+  return (
+    <>
+      <ScreenHeader title="History" />
+      {machines.length > 1 && (
+        <div className="form-block">
+          <span id="history-machine" className="visually-hidden">
+            Machine
+          </span>
+          <Segmented
+            value={machineId}
+            onChange={setMachineId}
+            labelledBy="history-machine"
+            testid="history-machine"
+            options={machines.map((m) => ({ value: m.id, label: m.name }))}
+          />
+        </div>
+      )}
+
+      {view === 'loading' && <Skeleton hero lines={4} />}
+      {view === 'error' && <ErrorState title="Couldn't load your history" body="Your shots are safe on this phone. Try again in a moment." onRetry={() => navigate('/history')} />}
+      {view !== 'loading' && view !== 'error' && empty && (
+        <EmptyState icon="history" title={`No shots on the ${machine.name} yet`} body="Log a shot on Brew. After two or three, you'll see predictions tighten here.">
+          <Link to="/" className="button button--primary" data-testid="history-go-brew">
+            Go to Brew
+          </Link>
+        </EmptyState>
+      )}
+      {view === 'ready' && !empty && (
+        <>
+          <section className="learning" aria-labelledby="learning-title" data-testid="learning-summary">
+            <h2 id="learning-title" className="learning__headline">
+              Predictions are within ±{recentAvg.toFixed(1)} s now
+            </h2>
+            {first && (
+              <p className="learning__sub">
+                Down from ±{first.error.toFixed(1)} s on your first shot. Each shot you log teaches Beanz how your {machine.name} responds.
+              </p>
+            )}
+            <TrendChart points={points} />
+          </section>
+
+          {bags
+            .filter((b) => b.machineId === machineId)
+            .map((bag) => {
+              const bean = findBean(bag.beanId);
+              const list = machineShots.filter((s) => s.bagId === bag.id).reverse();
+              return (
+                <section key={bag.id} className="bag-history" aria-labelledby={`bag-${bag.id}`} data-testid={`history-bag-${bag.id}`}>
+                  <h2 id={`bag-${bag.id}`} className="section-title">
+                    {bean?.name ?? 'Unknown beans'}
+                    <span className="section-title__meta">
+                      {list.length} shot{list.length === 1 ? '' : 's'}
+                      {bag.finishedAt ? ', finished' : ''}
+                    </span>
+                  </h2>
+                  <ol className="shot-list">
+                    {list.map((s) => (
+                      <li key={s.id} className="shot-row" data-testid={`shot-row-${s.id}`}>
+                        <span className="shot-row__grind" aria-label={`Grind ${formatSetting(s.grindSetting, machine.step)}`}>
+                          {formatSetting(s.grindSetting, machine.step)}
+                        </span>
+                        <span className="shot-row__main">
+                          <span className="shot-row__line">
+                            {s.timeS} s, {s.yieldG} g
+                            {s.rating != null && <span className="shot-row__rating"> rated {s.rating}/5</span>}
+                          </span>
+                          <span className="shot-row__tags">
+                            {formatDay(s.pulledAt)}
+                            {s.feedbackTags.map((t) => (
+                              <span key={t} className={`tag${t === 'great' ? ' tag--good' : ''}`}>
+                                {TAG_LABEL[t]}
+                              </span>
+                            ))}
+                          </span>
+                        </span>
+                      </li>
+                    ))}
+                  </ol>
+                </section>
+              );
+            })}
+        </>
+      )}
+    </>
+  );
+}

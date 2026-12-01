@@ -1,0 +1,291 @@
+# Beanz UX design
+
+Owner: `frontend-ux`. This is the design system and flow spec for `apps/web`. The code in
+`apps/web/src/styles/tokens.css` is the source of truth for token values; this file explains them.
+
+Status: **Phase 0**. All screens exist as static implementations on mock data
+(`apps/web/src/mock/data.ts`, typed with `@beanz/shared`). No IndexedDB or API wiring yet.
+
+---
+
+## 1. Design direction
+
+**"Instrument panel."** Beanz is used standing at an espresso machine, often with one hand
+holding a portafilter. The interface behaves like a well-made instrument: porcelain and
+espresso-green ink, monochrome, quiet, with **one** crema-coloured accent reserved for the
+thing that matters, the needle on the grinder's own scale.
+
+- **The signature element is the grind scale** (`GrindScale`): the machine's actual dial drawn
+  as a ruler (finest left, coarsest right), with the recommended setting as a crema needle and
+  the likely range as a soft band. It appears on Brew, in onboarding, and as a live preview in the
+  machine form. Everything around it stays disciplined.
+- **The number is the hero.** The recommendation is a 120 px condensed numeral (Archivo at 62 %
+  width), not a card with a gradient. Confidence is in words ("First guess", "Good starting
+  point", "Dialled in"), never a bare percentage.
+- **Structure through rules, not boxes.** Hairline rules and grouped sections (platform settings
+  pattern) instead of a stack of identical cards. Cards appear only where an item is an object
+  you act on (machines list, onboarding options). Radii follow hierarchy (6 / 10 / 16 / 24).
+- **Deliberately avoided defaults:** cream + terracotta, dark + neon accent, ALL-CAPS eyebrows,
+  gradient washes, the identical rounded-card kit, middot-joined meta strings in body copy.
+
+Why this fits: the brief's subject is a physical machine with a dial. Showing the user's own
+dial makes the prediction legible ("turn it to 5, between 4 and 6") and makes the app look like
+it belongs next to the machine rather than like a generic tracker.
+
+## 2. Information architecture & navigation
+
+**Bottom tab bar with four destinations:** Brew · Beans · Machines · History.
+
+Why: 3–5 top-level destinations of equal importance is the textbook case for a bottom tab bar
+(Apple HIG tab bars; Material 3 navigation bar). It keeps navigation in the thumb zone for
+one-handed use, shows where you are at all times, and each tab keeps its own stack. Alternatives
+rejected: a hamburger/drawer hides destinations (lower discoverability); a single long scrolling
+page (the legacy app) buries logging and history under the recommendation.
+
+| Route | Screen | Notes |
+|---|---|---|
+| `/` | Brew (default tab) | Current bean → recommendation → log shot |
+| `/beans` | Beans list | Primary action "Scan a bag", secondary "Enter details by hand" |
+| `/beans/scan` | Scan flow | capture → uploading → review → save (stages in-screen) |
+| `/beans/new` | Manual bean entry | Same form as scan review, empty |
+| `/machines` | Machines list | Add (+ in header), choose machine in use, tap to edit |
+| `/machines/new`, `/machines/:id` | Machine form | Preset picker (new only), grouped settings, delete |
+| `/history` | History | Learning trend + bags and shots per machine |
+| `/welcome` | First-run onboarding | Full screen, no tab bar |
+
+Header pattern: large left-aligned title (iOS large title / Material top app bar), a back button
+on pushed screens, and the sync status badge top-right on every tabbed screen.
+
+**First-run routing (Phase 1):** when IndexedDB has no machine, `/` redirects to `/welcome`. In
+Phase 0 onboarding is reached directly or from Brew's empty state.
+
+## 3. Design tokens
+
+### Colour
+
+| Token | Light | Dark | Use |
+|---|---|---|---|
+| `--color-bg` | `#f2f3f1` porcelain | `#101412` | page |
+| `--color-surface` | `#ffffff` | `#181d1a` | inputs, chips, cards, sheet |
+| `--color-sunken` | `#e7e9e6` | `#0b0e0c` | segmented track, preview well, skeleton |
+| `--color-ink` | `#17201c` espresso-green ink | `#e8ece9` | text, scale ticks, trend line |
+| `--color-ink-muted` | `#56615c` (5.8:1 on bg) | `#a3ada8` (8.0:1) | secondary text |
+| `--color-ink-faint` | `#7a847f` (3.5:1) | `#7f8984` | minor ticks, chevrons (non-text only) |
+| `--color-line` | `#d3d7d3` | `#2a322e` | hairline rules (decorative) |
+| `--color-line-strong` | `#828a85` (≥3:1) | `#5f6b65` (≥3:1) | input/chip borders (WCAG 1.4.11) |
+| `--color-accent` | `#b4610c` crema | `#f0a04b` | needle, range, progress, focus ring, active tab |
+| `--color-accent-ink` / `-soft` | `#8a4a07` / `#f6e6d2` | `#f5b56e` / `#3a2a17` | confidence pill (5.6:1 / 7.7:1) |
+| `--color-primary` / `on-primary` | ink / white | light ink / near-black | primary buttons, selected chips (inverts in dark) |
+| `--color-good` / `-soft` | `#1a6b45` / `#dcefe4` | `#4cc38a` / `#15291f` | "Great" chip, "Dialled in", switch on |
+| `--color-warn` / `-soft` / `-line` | `#8a5300` / `#fbefd9` / `#e0a64a` | `#f0c070` / `#2b2414` / `#9a6a1f` | low-confidence fields, offline |
+| `--color-danger` / `-soft` | `#b42318` / `#fbe4e1` | `#f0705f` / `#331815` | errors, delete |
+
+Dark mode is chosen, not inverted: surfaces step up in lightness, the accent brightens to keep
+contrast, and `primary` inverts so primary buttons stay the highest-contrast element. It follows
+`prefers-color-scheme`, with `data-theme="light|dark"` on `<html>` as an override hook for a
+future setting. All text pairs above were measured (WCAG 2.x relative luminance) at ≥ 4.5:1;
+non-text boundaries at ≥ 3:1.
+
+### Type
+
+One family, **Archivo Variable** (self-hosted via `@fontsource-variable/archivo`, width axis
+62–125 %), so the width axis does the work a second display face would. Tabular figures throughout.
+
+| Token | Size | Use |
+|---|---|---|
+| `--text-numeral` | 120 px, 62 % width, 800 | the grind number |
+| `--text-2xl` | 36 px, 87.5 % width, 750 | screen titles |
+| `--text-xl` | 28 px | learning headline, stepper value |
+| `--text-lg` | 22 px | section titles, recipe values, empty-state titles |
+| `--text-md` | 18 px | list titles, lead text |
+| `--text-base` | 16 px | body, inputs (16 px avoids iOS zoom-on-focus) |
+| `--text-sm` | 13 px | labels, hints, meta |
+| `--text-xs` | 12 px | tab labels, badges |
+
+Labels are sentence case (no all-caps eyebrows). Body line-height 1.5, headings 1.15.
+
+### Spacing, radii, elevation, motion
+
+- **Spacing:** 4 px base: 4, 8, 12, 16, 20, 24, 32, 40, 48. Page gutter 16 px; content max 560 px.
+- **Radii by hierarchy:** 6 (badges, small), 10 (inputs, buttons), 16 (cards), 24 (sheet,
+  viewfinder), pill (chips, sync badge).
+- **Elevation:** flat by default. Only floating things get shadows: sticky action bar
+  (`--shadow-bar`), bottom sheet (`--shadow-sheet`), toast (`--shadow-toast`).
+- **Motion:** 120 / 200 / 320 ms, `cubic-bezier(.2,.7,.2,1)`. Motion only answers actions:
+  chip check-mark grows in, sheet rises, needle glides when the recommendation changes, press
+  scale 0.98. No entrance animations. `prefers-reduced-motion` disables all of it.
+- **Touch:** every target ≥ 44 × 44 px; primary buttons 48 px, stepper and "Scan a bag" 56 px.
+
+## 4. Component inventory
+
+| Component | File | Built on | Notes |
+|---|---|---|---|
+| TabBar | `components/TabBar.tsx` | react-router `NavLink` | `aria-current="page"`, accent bar on active |
+| ScreenHeader | `components/ScreenHeader.tsx` | – | large title, back, sync badge, action slot |
+| SyncBadge | `components/SyncBadge.tsx` | – | 5 states, full sentence for screen readers |
+| GrindScale | `components/GrindScale.tsx` | – | ruler, ≤ 40 ticks, majors at nice intervals, `role="img"` with full description |
+| RecommendationCard | `components/RecommendationCard.tsx` | – | numeral, confidence words, range, scale, secondary burr, recipe, "why" disclosure; `aria-live="polite"` |
+| ShotLogForm | `components/ShotLogForm.tsx` | – | grind stepper, dose/time/yield (decimal keypad), chips, rating, optional note, sticky Save |
+| FeedbackChips | `components/FeedbackChips.tsx` | Radix ToggleGroup | multi-select, `aria-pressed`, roving arrow keys; too fast ⟷ too slow are exclusive |
+| RatingInput | `components/RatingInput.tsx` | Radix RadioGroup | 1–5 segmented, word label, tap again to clear |
+| Segmented | `components/Segmented.tsx` | Radix RadioGroup | stepped/stepless, history machine switch |
+| Field / SelectField | `components/Field.tsx` | native input/select | label, unit suffix, hint, error (`aria-invalid` + `aria-describedby`), flag slot |
+| BeanForm | `components/BeanForm.tsx` | shared `BeanCreate` schema | low-confidence flags ("Check this" + amber field) clear once edited |
+| MachineForm | `components/MachineForm.tsx` | Radix Switch, shared `MachineCreate` | grouped sections, live scale preview, friendly cross-field errors |
+| ConfirmDialog | `components/ConfirmDialog.tsx` | Radix Dialog | destructive confirm as bottom sheet (focus trap, Esc, scroll lock) |
+| TrendChart | `components/TrendChart.tsx` | inline SVG | single series, no legend, last point labelled, hidden data table |
+| EmptyState / ErrorState / Skeleton / Notice | `components/States.tsx` | – | every async view uses these |
+| Toast | `lib/toast.tsx` | – | one at a time, `role="status"`, optional Undo |
+| UpdatePrompt | `UpdatePrompt.tsx` | `virtual:pwa-register/react` | prompt-to-reload; never reloads mid-log |
+
+## 5. Flows (screen-by-screen)
+
+Phase 0 demo switches (for review and e2e; removed when real data lands):
+`?state=loading|empty|error` on Brew, Beans, Machines, History; `?offline=1` and
+`?sync=pending|syncing|error` anywhere; `?stage=capture|uploading|review|error` on `/beans/scan`.
+
+### 5.1 First run (`/welcome`)
+
+1. **Which grinder do you use?** Radio list of presets (Barista Express, Barista Pro, Niche Zero,
+   DF64, Encore ESP), each showing its scale ("1–16, 1 per click"), plus "Something else" which
+   reveals finest/coarsest fields. Sticky **Continue**. A step indicator (3 segments) and **Skip**.
+2. **Now, your beans.** **Scan a bag** (primary) · Enter details by hand · "No bag handy, show a
+   medium-roast guess". The camera is requested only when the person taps Scan.
+3. **Start at N.** The first guess on their own scale (GrindScale with range) and **Start brewing**.
+
+States: no network needed (presets are bundled). If the person picks Scan while offline, the scan
+screen's offline notice takes over (5.2). Back returns a step; Skip lands on Brew's empty state.
+
+### 5.2 Scan → review → save (`/beans/scan`)
+
+1. **Capture.** A large viewfinder-styled button "Take a photo of the label" opens
+   `<input type="file" accept="image/*" capture="environment">` (the OS camera; no permission
+   prompt from us, and it falls back to the file picker where capture is unsupported or denied).
+   "Choose from photos" (no `capture`) and "Enter details by hand" sit below.
+2. **Uploading.** The photo is downscaled client-side (`lib/image.ts`: 1600 px long edge, JPEG
+   0.85). Thumbnail, status text ("Uploading photo" → "Reading the label"), a determinate
+   `role="progressbar"`, and Cancel.
+3. **Review ("Check the details").** A summary notice ("3 fields need a quick check"), then the
+   editable bean form prefilled from `ScanResponse.profile`. Fields with confidence < 0.7 get an
+   amber border and a "Check this" flag that disappears once edited. Sticky **Save bean**, plus
+   **Retake photo**. Save → Brew, toast "<name> saved. Here's your starting grind."
+
+| State | Behaviour |
+|---|---|
+| Offline | Warn notice "Scanning needs a connection…"; camera buttons disabled; manual entry enabled |
+| Error (`502`/unreadable) | "Couldn't read this label" + cause + **Retake photo** / Enter by hand |
+| Too large / wrong type (`413`/`415`) | Phase 3: same error view with the specific cause |
+| Empty fields | Every field may be null; name is the only required one |
+
+### 5.3 Recommendation (Brew `/`)
+
+Top to bottom: current bean bar (name, roast level, days off roast, **Change** → Beans) · "Grind"
++ numeral, with confidence words and "likely 4–6 on your Barista Express" beside it · the scale
+· secondary adjustment ("Inner burr stays at 5") · recipe row (Dose / Yield / Time) · first
+reason with "2 more reasons" disclosure. The whole recommendation is announced politely when it
+changes. At 375 × 667 the numeral, scale and recipe are all above the fold.
+
+States: loading (skeleton with hero block), empty (no machine → "Set up my machine"), error
+("Couldn't work out a grind", shots are safe, Try again), offline (predictions run locally from
+`packages/model`, so Brew works fully; only the badge changes).
+
+### 5.4 Log a shot (Brew, below the recommendation)
+
+Grind stepper prefilled with the recommendation (− finer / + coarser, clamped to the scale,
+"Recommended setting" hint) · Dose (prefilled), Time, Yield with `inputMode="decimal"` and the
+target as placeholder · "How did it taste?" chips: Great, Sour, Bitter, Harsh, Watery / thin, Too
+fast, Too slow, Channeling · Rating 1–5 (optional) · "Add a note" (collapsed) · sticky **Save
+shot** above the tab bar (sticky only while the form is on screen).
+
+Ten-second path: type time, type yield, tap one or two chips, tap Save. Errors are inline next to
+the field (dose 1–40 g, time ≤ 300 s, yield ≤ 200 g) and keep the input. On save: toast "Shot
+saved at grind N" with **Undo**; offline: "Shot saved on this phone. It syncs when you are back
+online." The payload is a valid `ShotCreate` (tested).
+
+### 5.5 Machines (`/machines`, `/machines/:id`, `/machines/new`)
+
+List: one card per machine with scale summary, secondary adjustment and shot defaults; the
+machine in use is marked ("In use", accent edge); others have **Use this machine**. **+** in the
+header adds one.
+
+Form (grouped settings): *Machine* (name, brand, model) · *Grind scale* (finest, coarsest, step;
+Clicks (stepped) / Stepless; live ruler preview) · *Second adjustment* (switch reveals name,
+lowest, highest, set to) · *Shot defaults* (dose, ratio with computed "36 g out", target time from
+/ to). New machines start with a "Start from a common model" picker. Validation uses the shared
+`MachineCreate` schema, mapped to plain-language errors ("Coarsest must be higher than finest").
+**Delete machine** is set apart at the bottom and confirmed in a bottom sheet.
+
+States: loading, empty ("No machines yet" → Add a machine), error, deleted-elsewhere ("This machine
+was deleted"). Offline: edits save locally and queue.
+
+### 5.6 History (`/history`)
+
+Machine switcher (segmented) · **"Predictions are within ±0.7 s now"** with "Down from ±6.2 s on
+your first shot" and a single-series trend of absolute prediction error per shot (the
+"it's learning" moment) · then each bag on that machine with its shots, newest first: grind as a
+condensed numeral, time and yield, rating, date and feedback tags.
+
+States: loading, empty per machine ("No shots on the Niche Zero yet" → Go to Brew), error.
+
+## 6. Offline & sync UX (D5)
+
+- **Badge, always visible** in the header: *Saved* (quiet, no fill) · *N to sync* · *Syncing*
+  (spinning icon) · *Offline · N on phone* (amber) · *N not synced* (red; Beanz retries). Each has
+  a full-sentence accessible label.
+- **Writes never block.** Every save succeeds locally and says so; offline copy tells people
+  their data is on the phone.
+- **Network-only features degrade explicitly:** scanning shows an offline notice and points to
+  manual entry. Predictions run offline via `packages/model`.
+- **App updates** use prompt-to-reload ("A new version of Beanz is ready. Reload"), and first
+  install says "Beanz now works offline."
+- Sync rejections (Phase 2, `rejected[]` from `/api/sync`) surface as the error badge plus an
+  inline flag on the affected record, never a modal.
+
+## 7. Accessibility
+
+- Every input has a visible `<label>`; hints and errors are tied with `aria-describedby`;
+  invalid fields set `aria-invalid`.
+- Visible 3 px crema focus ring (`:focus-visible`); skip link; focus moves to `<main>` on route
+  change; Radix gives roving focus for chips/segmented controls and a focus trap for sheets.
+- Recommendation region is `aria-live="polite"`; toasts use `role="status"`; error states use
+  `role="alert"`; progress uses `role="progressbar"` with values.
+- Meaning is never colour-only: selected chips get a check mark, low-confidence fields get a
+  text flag, the in-use machine a text badge, offline a text label.
+- The grind scale and trend chart have text alternatives (description; hidden data table).
+- Contrast: text ≥ 4.5:1, UI boundaries ≥ 3:1 in both themes (see §3). Touch targets ≥ 44 px.
+  Inputs use 16 px text (no iOS zoom). Reduced motion respected.
+
+## 8. Benchmark findings (ui-compare)
+
+The UXKIN reference library was unreachable this session, so these comparisons use published
+platform conventions (Apple HIG, Material 3) and widely known patterns; no specific product
+screens were opened.
+
+| Moment | Common pattern | Beanz before | Change made |
+|---|---|---|---|
+| Onboarding | Value-first, ≤ 3 short steps, no account, permissions asked in context, skippable | Legacy: none | 3-step flow, Skip, camera only on tap, ends on a real result (the first grind) |
+| Camera scan of a label (receipt / document / label scanners) | Capture → visible processing with thumbnail → editable result with uncertain fields marked inline; retake and manual entry always available | Planned modal review | Inline amber flags + summary count instead of a modal; Retake and manual on every stage |
+| Settings form | Grouped sections, inline validation next to the field, destructive action separated and confirmed | Legacy: hard-coded 1–16 | Grouped form, live preview of the scale, delete set apart + sheet confirm |
+| Quick logging | Prefill from context, numeric keypads, chips over dropdowns, sticky primary action, undo instead of "are you sure" | Legacy: taste dropdown, 4 empty inputs | Prefilled grind/dose, decimal keypads, chips, sticky Save, Undo toast |
+| Navigation | 3–5 equal destinations → bottom tab bar | Single long page | 4-tab bar |
+
+## 9. ui-review findings and fixes (Phase 0)
+
+Must fix (fixed): text/boundary contrast (input borders were 2:1, dark "Great" chip 2.2:1, dark
+danger button low); the reasons list ignored `hidden` (CSS `display:grid` overrode it); on
+375 × 667 the recipe was below the fold (numeral and meta now sit side by side).
+Should fix (fixed): chip labels off-centre (hidden check mark kept its gap); crowded scale end
+labels ("15 16"); misaligned labels in two-column forms when one field had a hint or flag;
+"Saved" badge too loud for the resting state; Delete sat directly above Save.
+Open (Phase 1+): see §10.
+
+## 10. Gaps & next steps
+
+- Phase 1: replace `mock/data.ts` with IndexedDB repositories + the sync queue; real
+  `navigator.onLine` + queue counts in `SyncProvider`; first-run redirect; machine CRUD for real;
+  prediction from `packages/model`.
+- Phase 3: wire `api.scan` with the downscaled blob and real upload progress (XHR/fetch streams);
+  map 413/415/502 to the scan error view; optional live `getUserMedia` viewfinder.
+- Bean detail / bag management screen (open, finish a bag) and shot edit/delete.
+- Labelled (non-numeric) grind scales (`scaleLabels`) in GrindScale and the stepper.
+- Settings: theme override, units. Largest text size and VoiceOver/TalkBack passes on devices.

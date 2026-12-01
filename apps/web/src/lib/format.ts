@@ -1,0 +1,78 @@
+import type { FeedbackTag, Machine, Process, RoastLevel } from '@beanz/shared';
+
+export const ROAST_LABEL: Record<RoastLevel, string> = {
+  light: 'Light',
+  medium_light: 'Medium-light',
+  medium: 'Medium',
+  medium_dark: 'Medium-dark',
+  dark: 'Dark',
+};
+
+export const PROCESS_LABEL: Record<Process, string> = {
+  washed: 'Washed',
+  natural: 'Natural',
+  honey: 'Honey',
+  anaerobic: 'Anaerobic',
+  wet_hulled: 'Wet-hulled',
+  other: 'Other',
+};
+
+/** Chip copy for feedback tags; order matches how people taste then time a shot. */
+export const TAG_LABEL: Record<FeedbackTag, string> = {
+  great: 'Great',
+  sour: 'Sour',
+  bitter: 'Bitter',
+  harsh: 'Harsh',
+  watery: 'Watery / thin',
+  too_fast: 'Too fast',
+  too_slow: 'Too slow',
+  channeling: 'Channeling',
+};
+
+/** Tags that contradict each other: picking one clears the other. */
+export const EXCLUSIVE_TAGS: Partial<Record<FeedbackTag, FeedbackTag[]>> = {
+  too_fast: ['too_slow'],
+  too_slow: ['too_fast'],
+};
+
+export function applyTagToggle(next: FeedbackTag[], prev: FeedbackTag[]): FeedbackTag[] {
+  const added = next.filter((t) => !prev.includes(t));
+  let out = next;
+  for (const tag of added) {
+    const clear = EXCLUSIVE_TAGS[tag] ?? [];
+    out = out.filter((t) => !clear.includes(t));
+  }
+  return out;
+}
+
+/** Number with no trailing zeros, using the machine's step precision. */
+export function formatSetting(value: number, step = 1): string {
+  const decimals = step >= 1 ? 0 : Math.min(2, String(step).split('.')[1]?.length ?? 1);
+  return Number(value.toFixed(decimals)).toString();
+}
+
+export function scaleSummary(m: Pick<Machine, 'scaleMin' | 'scaleMax' | 'step' | 'stepped'>): string {
+  const kind = m.stepped ? `${formatSetting(m.step, m.step)} per click` : `stepless, marked every ${formatSetting(m.step, m.step)}`;
+  return `${formatSetting(m.scaleMin, m.step)}–${formatSetting(m.scaleMax, m.step)}, ${kind}`;
+}
+
+export function daysSince(isoDate: string, now = new Date()): number {
+  const d = new Date(isoDate.length === 10 ? `${isoDate}T00:00:00Z` : isoDate);
+  return Math.max(0, Math.floor((now.getTime() - d.getTime()) / 86_400_000));
+}
+
+export function roastAge(isoDate: string | null, now = new Date()): string | null {
+  if (!isoDate) return null;
+  const n = daysSince(isoDate, now);
+  return n === 0 ? 'roasted today' : n === 1 ? 'roasted yesterday' : `${n} days off roast`;
+}
+
+export function confidenceWords(c: number): string {
+  if (c >= 0.8) return 'Dialled in';
+  if (c >= 0.5) return 'Good starting point';
+  return 'First guess';
+}
+
+export function formatDay(iso: string): string {
+  return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+}
