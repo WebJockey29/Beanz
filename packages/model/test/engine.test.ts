@@ -3,6 +3,7 @@ import { PredictionResult } from '../../shared/src/prediction';
 import {
   BARISTA_EXPRESS,
   ENGINE_DEFAULTS,
+  engineShotTime,
   expectedTimeAt,
   learnMachine,
   parseLearnedParams,
@@ -221,5 +222,63 @@ describe('learnMachine / learnedParams', () => {
     valid(p);
     expect(p.setting).toBeLessThan(5);
     expect(ENGINE_DEFAULTS.form).toBe('linear');
+  });
+});
+
+describe('predict: shots logged without a yield (TEST_REPORT bug 1)', () => {
+  const noYield = (setting: number, timeS: number, extra: Partial<ShotInput> = {}) =>
+    shot(setting, timeS, { yieldG: null, ...extra });
+
+  test('engineShotTime: raw time with the yield assumed; t36 when the yield is logged', () => {
+    expect(engineShotTime(noYield(5, 19), 2)).toEqual({ t: 19, yieldAssumed: true });
+    expect(engineShotTime(shot(5, 30), 2)).toEqual({ t: 30, yieldAssumed: false });
+    expect(engineShotTime(shot(5, 30, { yieldG: 40 }), 2)!.t).toBeCloseTo(6 + 24 * (36 / 40), 6);
+    expect(engineShotTime(noYield(5, 0), 2)).toBeNull();
+    expect(engineShotTime(shot(5, 30, { timeS: null }), 2)).toBeNull();
+  });
+
+  test('a fast shot with no yield moves the recommendation finer and is counted', () => {
+    const start = predict(BARISTA_EXPRESS, [], null, { roastLevel: 'medium' });
+    const p = predict(BARISTA_EXPRESS, [noYield(start.setting, 19, { feedbackTags: ['too_fast'] })], null, {
+      roastLevel: 'medium',
+    });
+    valid(p);
+    expect(p.status).toBe('fast');
+    expect(p.shotsUsed).toBe(1);
+    expect(p.setting).toBeLessThan(start.setting);
+    expect(p.reasons.some((r) => /No yield was logged/.test(r) && /36 g/.test(r))).toBe(true);
+    // and a slow one moves it coarser
+    const slow = predict(BARISTA_EXPRESS, [noYield(start.setting, 38)], null, { roastLevel: 'medium' });
+    expect(slow.status).toBe('slow');
+    expect(slow.setting).toBeGreaterThan(start.setting);
+  });
+
+  test('a no-yield shot carries less weight than the same shot with its yield', () => {
+    const bean = { roastLevel: 'medium' } as const;
+    const prior = expectedTimeAt(BARISTA_EXPRESS, [], 5, null, bean);
+    const full = expectedTimeAt(BARISTA_EXPRESS, [shot(5, 19)], 5, null, bean);
+    const assumed = expectedTimeAt(BARISTA_EXPRESS, [noYield(5, 19)], 5, null, bean);
+    expect(full).toBeLessThan(assumed);
+    expect(assumed).toBeLessThan(prior);
+    expect(ENGINE_DEFAULTS.noYieldWeight).toBeGreaterThan(0);
+    expect(ENGINE_DEFAULTS.noYieldWeight).toBeLessThan(1);
+    // weight 0 restores the old behaviour (shot ignored)
+    expect(predict(BARISTA_EXPRESS, [noYield(5, 19)], null, bean, { noYieldWeight: 0 }).shotsUsed).toBe(0);
+  });
+
+  test('mixed bag: shots with and without yields are all used; earlier assumed yields are noted', () => {
+    const bean = { roastLevel: 'medium' } as const;
+    const shots = [noYield(5, 20), shot(4, 24), noYield(3, 27)];
+    const p = predict(BARISTA_EXPRESS, shots, null, bean);
+    valid(p);
+    expect(p.shotsUsed).toBe(3);
+    expect(p.reasons.some((r) => /No yield was logged for the last shot/.test(r))).toBe(true);
+    const q = predict(BARISTA_EXPRESS, [noYield(5, 20), shot(4, 24), shot(3, 27)], null, bean);
+    expect(q.shotsUsed).toBe(3);
+    expect(q.reasons.some((r) => /1 earlier shot has no yield logged/.test(r))).toBe(true);
+    // all the same shots with yields: same direction, no assumed-yield reason
+    const r = predict(BARISTA_EXPRESS, [shot(5, 20), shot(4, 24), shot(3, 27)], null, bean);
+    expect(r.reasons.some((x) => /yield logged|No yield/.test(x))).toBe(false);
+    expect(Math.sign(p.exactSetting - 3)).toBe(Math.sign(r.exactSetting - 3));
   });
 });

@@ -74,6 +74,9 @@ export interface EngineOptions {
   dialedFromModel: boolean;
   /** Ignore the time of shots tagged `channeling` entirely (else weight feedback.channelWeight). */
   skipChanneled: boolean;
+  /** Weight of a shot logged without a yield: its raw time is used as if it hit dose × ratio
+   *  (docs/MODEL.md §3.1). 0 = ignore such shots. */
+  noYieldWeight: number;
   /** Largest single correction from the last shot's setting, in u (research §6.0: ≈ 4 Barista-Express steps). 0 = no cap. */
   maxStepU: number;
   /** If the last two clean shots at the current setting both missed the window on the same side and
@@ -112,6 +115,7 @@ export const ENGINE_DEFAULTS: Readonly<EngineOptions> = Object.freeze({
   secondaryShiftU: 1.5 / 15,
   dialedFromModel: true,
   skipChanneled: false,
+  noYieldWeight: 0.5,
   maxStepU: 4 / 15,
   unstick: true,
   rangeZ: 1.2816,
@@ -242,6 +246,25 @@ export function normalisedShotTime(shot: ShotInput, ratio: number, flowDelay = 6
   return delay + (time - delay) * (targetYield / out);
 }
 
+/**
+ * Time used by the v1.1 engine: t36 when the yield was logged, else the raw time with the
+ * yield assumed to be dose × ratio (`yieldAssumed`). null when the time is missing.
+ */
+export function engineShotTime(
+  shot: ShotInput,
+  ratio: number,
+  flowDelay = 6,
+): { t: number; yieldAssumed: boolean } | null {
+  const time = shot.timeS;
+  if (!(typeof time === 'number' && time > 0 && Number.isFinite(time))) return null;
+  const out = shot.yieldG;
+  if (typeof out === 'number' && out > 0) {
+    const t = normalisedShotTime(shot, ratio, flowDelay);
+    return t === null ? null : { t, yieldAssumed: false };
+  }
+  return { t: time, yieldAssumed: true };
+}
+
 interface Point {
   index: number;
   setting: number;
@@ -250,6 +273,7 @@ interface Point {
   y: number;
   w: number;
   signal: ShotSignal;
+  yieldAssumed: boolean;
 }
 
 function toPoints(ctx: Ctx, shots: readonly ShotInput[]): Point[] {
@@ -257,10 +281,12 @@ function toPoints(ctx: Ctx, shots: readonly ShotInput[]): Point[] {
   const window = { min: ctx.tMin, max: ctx.tMax };
   shots.forEach((s, index) => {
     const setting = Number(s.grindSetting);
-    const t = normalisedShotTime(s, ctx.m.defaultRatio, ctx.o.flowDelay);
-    if (t === null || !Number.isFinite(setting)) return;
+    const st = engineShotTime(s, ctx.m.defaultRatio, ctx.o.flowDelay);
+    if (st === null || !Number.isFinite(setting)) return;
+    const t = st.t;
     const signal = interpretFeedback(s, t, window, ctx.o.feedback);
-    const w = signal.channeled && ctx.o.skipChanneled ? 0 : signal.weight;
+    const w0 = signal.channeled && ctx.o.skipChanneled ? 0 : signal.weight;
+    const w = st.yieldAssumed ? w0 * ctx.o.noYieldWeight : w0;
     pts.push({
       index,
       setting,
@@ -269,6 +295,7 @@ function toPoints(ctx: Ctx, shots: readonly ShotInput[]): Point[] {
       y: ctx.y(t),
       w,
       signal,
+      yieldAssumed: st.yieldAssumed,
     });
   });
   return pts;
@@ -901,6 +928,15 @@ export function predict(
   if (typeof lastShot.yieldG === 'number' && Math.abs(lastShot.yieldG - lastShot.doseG * machine.defaultRatio) > 8)
     reasons.push(
       `Stop the shot nearer ${round1(lastShot.doseG * machine.defaultRatio)} g. Estimates get less accurate far from the target yield`,
+    );
+  const assumed = pts.filter((x) => x.yieldAssumed && x.w > 0).length;
+  if (last.yieldAssumed)
+    reasons.push(
+      `No yield was logged for the last shot, so it is assumed to be ${round1(lastShot.doseG * machine.defaultRatio)} g and its time counts for less. Weigh the yield for a sharper estimate`,
+    );
+  else if (assumed > 0)
+    reasons.push(
+      `${assumed} earlier shot${assumed === 1 ? ' has' : 's have'} no yield logged, so ${assumed === 1 ? 'it is' : 'they are'} assumed to hit ${round1(machine.defaultDose * machine.defaultRatio)} g and count${assumed === 1 ? 's' : ''} for less`,
     );
   reasons.push(...sig.notes);
 

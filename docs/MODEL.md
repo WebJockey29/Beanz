@@ -170,6 +170,14 @@ not just the ones before it. If the data imply a non-positive slope (one far-off
 the miss goes into the intercept. Next setting: `u = (a_next − y_target)/b`, **capped at ±4 Barista-Express steps**
 (4/15 of the scale) from the last shot, snapped to the machine.
 
+**Shots without a yield** (the web form makes yield optional; TEST_REPORT bug 1): a shot with a valid time but no
+yield is not dropped. Its yield is assumed to be dose × ratio, so its raw time is used as t36 (`engineShotTime`;
+legacy `normalisedShotTime` still returns null), and its fit weight is multiplied by `noYieldWeight` = **0.5**. Why 0.5:
+a shot stopped by eye or by a volumetric button lands within roughly ±5 % of the target yield, which at ~30 s is about
+±1.2 s of t36 error, the same size as σ; doubling the variance halves the weight. It counts in `shotsUsed`, drives
+the status like any other shot, and the reasons say the yield was assumed (last shot) or how many earlier shots had
+it assumed. This also applies to past bags in `learnMachine`. The simulator always logs yields, so §4 is unchanged.
+
 **Dialed rule (model-based):** keep the setting only if the last shot was in the window, wasn't tagged channeling, had
 no negative taste, **and** the model predicts the window there for the next shot. **Unstick:** if the last two clean
 shots at the current setting missed on the same side and the model would stay, move one resolution step.
@@ -250,6 +258,7 @@ parseLearnedParams(raw: unknown, opts?): LearnedParams | null                   
 resolveLearned(machine, history: EngineHistory, opts?): LearnedParams
 expectedTimeAt(machine, bagShots, setting, history?, bean?, opts?): number         // eval / UI "what if"
 normalisedShotTime(shot: ShotInput, ratio: number, flowDelay = 6): number | null
+engineShotTime(shot, ratio, flowDelay = 6): { t, yieldAssumed } | null           // no yield → raw time, assumed
 interpretFeedback(shot: { feedbackTags?, rating? }, t36: number | null, window: { min, max }, opts?): ShotSignal
 beanPrior(bean?: BeanFeatures | null, asOf?: string | null): FeaturePrior;   daysSince(roastDate, isoTimestamp)
 toU, fromU, resolution, stepsPerScale, snapSetting, snapDown, snapUp, settingLabel   // scale helpers
