@@ -2,6 +2,14 @@
 
 Newest first. Each entry records the decision, the reasoning, and who decided.
 
+## 2026-12-01: Research findings adopted into the Phase 1/4 model plan (manager)
+
+From `docs/research/GRIND_SCIENCE.md` (first pass, based on abstracts):
+- **No published formula maps bean attributes to a grind setting.** Beanz keeps its learn-from-your-shots approach, and bean features are used only as uncertain priors.
+- **Test a log-time model** (`ln(t − δ) = α − β·setting`) against the current linear model in the evaluation. Adopt it only if the evaluation, run against a more realistic (non-linear) simulator, shows it's better.
+- **Fix the simulator first** so it no longer just tests the model against its own linear assumption.
+- **Feature priors:** roast level is primary, with wide uncertainty. Process, decaf and freshness priors are near zero with wide spread until our own data says otherwise.
+
 ## 2026-12-01: Phase 0 backend adjustments (manager approved)
 
 - **Vitest 5.1.2** instead of 4.x, because 4.x fails to install under npm 10.9.9.
