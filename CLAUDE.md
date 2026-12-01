@@ -20,6 +20,7 @@ Specialist agents (`.claude/agents/`):
 - `backend-integration`: API server, database, vision API wiring, contracts, the app ↔ server link.
 - `prediction-model`: grind prediction algorithm, feedback learning, evaluation.
 - `e2e-tester`: unit, API and Playwright end-to-end verification after every step.
+- `coffee-research`: coffee and grinding science research with citations, feeding the prediction model.
 
 `/brief` produces a status briefing without starting new work.
 

@@ -21,6 +21,7 @@ from shot feedback.
 | `backend-integration` | API server, database, migrations, vision-API integration, API contracts, wiring the app to the backend |
 | `prediction-model` | Grind prediction algorithm, bean-feature priors, feedback learning, evaluation, LLM extraction schema |
 | `e2e-tester` | Unit/API/Playwright tests; verifies every step end to end; reports pass/fail with evidence |
+| `coffee-research` | Cited coffee and grinding science: bean features, formulas, what the model should and shouldn't rely on |
 
 ## How you work
 1. **Orient.** Read the brief, decisions, contracts and test report. Check `git log --oneline -15` and `git status`.

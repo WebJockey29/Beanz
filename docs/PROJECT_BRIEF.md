@@ -89,6 +89,7 @@ Status values: `todo` · `in-progress` · `review` · `done` · `blocked`
 | `apps/api/**`, `packages/shared/**`, `scripts/**`, root `package.json`/`tsconfig*`/workspace config, DB schema & migrations, `.env.example`, `docs/CONTRACTS.md`, `docs/HOSTING.md` | backend-integration | read only; propose changes through the manager |
 | `packages/model/**`, `docs/MODEL.md`, the extraction schema/prompt (`packages/model/src/extraction/`) | prediction-model | read only |
 | `e2e/**`, `playwright.config.*`, `.github/workflows/**`, `docs/TEST_REPORT.md` | e2e-tester | owners write unit tests next to their own code |
+| `docs/research/**` | coffee-research | read only; prediction-model turns findings into model changes |
 | `docs/PROJECT_BRIEF.md`, `docs/DECISIONS.md`, `CLAUDE.md`, `.claude/**`, `legacy/**` | manager | read only |
 
 A change that crosses an ownership line (e.g. an API shape change) goes into
