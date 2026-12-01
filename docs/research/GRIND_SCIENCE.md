@@ -1,45 +1,61 @@
 # Grind science: what sets the right grind, and what Beanz can use
 
-Author: `coffee-research` · Date: 2026-12-01 · Status: first pass, for the `prediction-model` agent and the owner.
+Author: `coffee-research` · Date: 2026-12-01 · Status: **second pass** (full texts checked where reachable), for the `prediction-model` agent and the owner.
 
-> **Method note.** This session could use web *search* but not web *fetch*: every attempt to open a
-> full-text page (osti.gov, pmc.ncbi.nlm.nih.gov, pages.uoregon.edu) failed because those hosts aren't allowed
-> in the session's network settings. So the claims below come from abstracts, search-indexed excerpts and
-> secondary write-ups, not from reading the full papers. Where I give a number, it appears in those
-> excerpts. Numbers marked **(my arithmetic)** are my own back-of-envelope calculations from stated inputs.
-> Full texts worth reading once access exists are listed in §8.
->
-> Source labels: **[PR]** peer-reviewed · **[PP]** preprint · **[P]** practitioner/expert (not peer reviewed) ·
-> **[V]** vendor/retailer · **[F]** forum anecdote.
-> Evidence labels: **established** (replicated, physically grounded) · **plausible** (some evidence) · **folklore** (often repeated, weak evidence).
+## Changelog: second pass vs first pass
+
+**Full texts read this pass:** Cameron et al. 2020 *Matter* (PDF from pages.uoregon.edu), Smrke, Eiermann & Yeretzian 2024 *Sci. Rep.* (PDF mirrored on pages.uoregon.edu),
+Uman et al. 2016 *Sci. Rep.* (PDF on pages.uoregon.edu), Guinard et al. 2023 *J. Food Sci.* (PDF on pages.uoregon.edu), and a new source,
+Smrke et al. 2018 *J. Agric. Food Chem.* on CO₂ degassing (PDF on pages.uoregon.edu).
+**Still not read:** pmc.ncbi.nlm.nih.gov answers but serves a reCAPTCHA page, so it gives no text. arXiv, MDPI, nature.com, Springer and the
+Birmingham repository are refused by the network proxy. So Schmieder 2023, Lee 2023, the poroelastic paper (arXiv 2512.21528), Pignatone 2026 and
+Corrochano 2015 remain **abstract-only**. Barista Express facts come from search excerpts only (breville.com, home-barista.com and similar hosts are blocked).
+
+What changed:
+
+1. **Grind → time shape (flips the strength of a recommendation).** Cameron 2020's measured shot time is **linear in grind setting** over 24–38 s
+   (R² = 0.995, stated in the paper). Smrke 2024's times over a wider 9–66 s range are **strongly convex**: log-time fits much better than linear.
+   Taken together: the curve is close to linear inside the normal window and convex across a wide range. The first pass said "implement log-time".
+   It now says **test both and let the owner's data decide; cap the size of big first-shot corrections either way** (§6.2).
+2. **Smrke 2024 corrected.** The study used **one grinder** (Bentwood Vertical 63), not several. The "different grinders give different fines shares"
+   line is background from their earlier capsule study, not a result here. The first-pass line "conical burrs tend to be bimodal" had no source and is removed.
+   New verified numbers: fines share 15–26 % across 250→160 µm burr gaps, and fines act **only through permeability**.
+3. **Uman 2016 narrowed.** "Particle sizes don't depend on origin or processing" rests on 4 light-to-medium coffees (Agtron 59–68), only **one** of them a natural,
+   ground on Turkish burrs. It says **nothing about roast degree**. The cold-bean result is verified (mode −31 % from 20 °C to −196 °C).
+4. **Roast degree now has numbers.** Darker roasts hold **~3.7× more CO₂** than light (Smrke 2018, verified). Practitioner measurements (not peer reviewed) say darker roasts shatter into **more fines**
+   at the same setting. That supports the existing direction (light → finer, dark → coarser). The magnitude is still unknown.
+5. **Fresh beans.** There is still no controlled study of CO₂ vs espresso flow. New: CO₂ release time-scales of ~1–2 weeks (at 35 °C), dark ≫ light, and up to 75 % of the gas is lost on grinding.
+   The model should treat freshness as **roast-dependent** (interaction), with the sign still learned.
+6. **Cameron 2020 numbers pinned down.** The extraction-yield peak is at EK43 setting **1.7** (it was "1.3–1.7?"). Tamping force made **no appreciable difference**. At 9 bar, fine settings **clogged**,
+   so the experiments used 6 bar. Shot-time scatter is larger at fine settings.
+7. **Guinard 2023 verified.** It is about drip coffee. The two preference groups are 57 % and 43 % of consumers. The study was funded by the SCA with underwriting from Breville.
+8. **Darcy arithmetic redone for the Barista Express 54 mm basket** (was 58 mm). The conclusion is unchanged.
+
+→ The prediction-model agent should act on **§6.0 "Changes to §6 since first pass"**.
+
+> **Labels.** Source: **[PR]** peer-reviewed · **[PP]** preprint · **[P]** practitioner/expert (not peer reviewed) · **[V]** vendor/retailer · **[F]** forum anecdote.
+> Evidence: **established** (replicated, physically grounded) · **plausible** (some evidence) · **folklore** (often repeated, weak evidence).
+> Verification: **✔ full text**: verified from the full text this pass · **(abstract)**: from abstract or search excerpts only · **(fig-read)**: number I read off a published figure (approximate, ±1 s or ±0.5 %) · **(my arithmetic)**: my own calculation.
 
 ---
 
 ## Plain-English summary (for the owner)
 
-1. **No formula turns a bag label into a grind number.** Physics explains *why* finer grinding slows a shot, but
-   it needs inputs no label gives (particle sizes, how tightly the puck packs, the grinder's real burr gap).
-   Learning from your own shots, as Beanz already does, is the right approach, and the research backs it.
-2. **The best-supported physics:** finer grounds, and above all more ultra-fine "fines", make the puck harder to push
-   water through, so the shot runs slower. This is established in lab studies.
-3. **Roast level is the most useful thing on the label.** Light roasts usually need a finer setting than dark
-   roasts. Practitioners agree on this, and the mechanism is plausible, but I found no study that measures *how much* finer.
-4. **The current "straight line" model is probably wrong at the edges.** Physics and home data both suggest that
-   each grind step changes the time by a roughly constant *percentage*, not a constant number of seconds. Near
-   your normal shot it hardly matters, but after a very slow or very fast first shot the straight line
-   over-corrects. A small change (work in log-time) should fix this.
-5. **Bean freshness is less clear than people say.** Some sources say very fresh beans run slow, others say
-   fast and erratic, and one controlled test found no difference in total time between 3-day and 3-month-old
-   beans. What's consistent is that shots *drift* as a bag ages. Beanz should learn that drift from your shots rather than assume a direction.
-6. **Process (natural/washed), altitude, origin and decaf are weak signals.** Practitioner advice exists, but it
-   often conflicts, and one lab study found that origin and processing don't change how beans break in the grinder.
-   Use them as small, learnable nudges or just as "similar bean" keys.
-7. **Things the label can't know:** your grinder's zero point and burr wear, your dose and basket, your puck
-   prep, beans ground straight from the freezer (they grind finer), a hot grinder, water. Only your shot log can learn these.
-8. **Taste is a useful but noisy signal.** "Sour = grind finer, bitter = grind coarser" is barista rule of thumb.
-   Lab tasting studies show sourness and bitterness both rise with stronger coffee, and that people fall into
-   different preference groups. So Beanz should learn *your* sweet spot, not assume a universal one.
-9. **Best single improvement for a new bag:** recognising the same coffee or roaster you've had before, and reusing that dial-in.
+1. **No formula turns a bag label into a grind number.** The physics explains *why* finer grinding slows a shot, but it needs inputs no label gives.
+   Learning from your own shots, as Beanz does, is the right approach.
+2. **What's best supported:** the ultra-fine dust ("fines", under 0.1 mm) controls how fast water gets through the puck. More fines means a slower shot.
+   A 2024 lab study showed this directly, and it also found the fines didn't hurt the taste (✔ full text).
+3. **How time responds to the dial depends on how far you are from target.** Near your usual 25–30 s, each click changes the time by about the same
+   number of seconds (a café study found a straight line). Far from target (a 10 s gusher or a 60 s choke) the curve bends, and each click changes the time by a
+   roughly constant *percentage*. So after a wildly off first shot, Beanz should move several clicks, but not as many as a straight line would suggest.
+4. **Roast level is still the most useful label field.** Darker beans are more porous, carry more CO₂ and (per roasters' measurements) shatter into more fines, so they need a
+   *coarser* setting than light roasts. Nobody has published how many clicks that is.
+5. **Fresh beans:** darker roasts release ~3–4× more gas than light ones, mostly over the first one to two weeks. Whether very fresh beans run slow or fast on espresso is still not settled.
+   Beanz should learn it, and expect bigger freshness effects on darker roasts.
+6. **Cold beans grind finer** (lab-verified). Beans ground straight from the freezer will run slower at the same click. A hot grinder (several shots back-to-back) probably grinds a bit coarser.
+7. **Your Barista Express:** there's no published measurement of how many microns each click moves the burrs. Owners commonly report about 3 s per click near target.
+   The inner burr shifts the whole scale, so after changing it Beanz should treat the grinder as recalibrated.
+8. **Taste:** in a large tasting study of drip coffee, people split into two camps (57 % and 43 %) who liked different strengths and extractions. Beanz should learn *your* sweet spot.
 
 ---
 
@@ -48,9 +64,9 @@ Author: `coffee-research` · Date: 2026-12-01 · Status: first pass, for the `pr
 ### 1.1 The causal chain
 
 ```
-grinder setting ─► burr gap ─► particle size distribution (incl. fines <100 µm)
+grinder setting ─► burr gap ─► particle size distribution (fines <100 µm + "boulders")
                                    │
-                    dose, tamp ─► bed porosity ε, puck height L
+                    dose, (tamp)─► bed porosity ε, puck height L
                                    ▼
                          permeability κ (Darcy / Kozeny–Carman)
                                    ▼
@@ -58,6 +74,8 @@ grinder setting ─► burr gap ─► particle size distribution (incl. fines <
                                    ▼
             contact time + surface area ─► extraction yield (EY), TDS ─► taste
 ```
+
+Tamp is in brackets: Cameron 2020 "explored a range of tamp pressures but did not observe an appreciable variation in shot time or EY" **[PR] ✔ full text** ([PDF](https://pages.uoregon.edu/chendon/publications/2020/74.%20Matter,%20Espresso%20extraction.pdf), p. 641).
 
 ### 1.2 Darcy's law (flow through the puck)
 
@@ -68,205 +86,239 @@ Q = (κ · A / μ) · (ΔP / L)
 | Symbol | Meaning | Units | Typical espresso value |
 |---|---|---|---|
 | Q | volumetric flow rate | m³/s | ≈1.6 mL/s (36 g in ~22 s after pre-infusion) |
-| κ | permeability of the bed (grind + packing) | m² | measured 10⁻¹³–10⁻¹⁴ m² (see below) |
-| A | basket cross-section | m² | 58 mm basket: 2.6 × 10⁻³ m² |
+| κ | permeability of the bed (grind + packing) | m² | reported 10⁻¹³–10⁻¹⁴ m² (Corrochano 2015, abstract) |
+| A | basket cross-section | m² | **54 mm Barista Express basket: 2.29 × 10⁻³ m²** |
 | μ | dynamic viscosity of water | Pa·s | ≈3.2 × 10⁻⁴ at 90 °C |
 | ΔP | pressure drop across the puck | Pa | ≈9 bar = 9 × 10⁵ Pa |
 | L | puck height | m | ≈1 cm (assumption) |
 
-In practice: shot time ∝ 1/Q ∝ 1/κ (dose, basket and pressure fixed). Grinding changes κ, and so do dose and tamp (through L and porosity).
+At fixed dose, basket and pressure: shot time ∝ 1/Q ∝ 1/κ.
 
-Evidence and limits:
-- Corrochano et al. 2015 fitted flow-vs-pressure data from packed beds of roast-and-ground coffee to Darcy's law and got **κ ≈ 10⁻¹³–10⁻¹⁴ m²**. Permeability predicted from dry particle-size data with Kozeny–Carman *disagreed* with the measured values. They fixed this with a porosity-dependent tortuosity correction (power law). **[PR]** ([J. Food Eng. 150:106–116, PDF](https://research.birmingham.ac.uk/files/18167003/Corrochano_et_al_New_methodology_estimate_Journal_Food_Engineering_2015.pdf))
-- **Darcy holds only below about 5 bar.** At normal ~9 bar brewing pressure, flow *saturates*: raising the pressure barely raises the flow, because the puck compresses (poroelasticity) and dissolution changes it during the shot. **[PR, also PP]** ([arXiv 2512.21528](https://arxiv.org/html/2512.21528v1); published as Physics of Fluids 38, 063113 (2026), DOI 10.1063/5.0319611)
-- Inertial (non-Darcy) effects can be significant at espresso pressure gradients, which may explain why reported permeabilities disagree. **[PP]** ([arXiv 2305.03911](https://arxiv.org/pdf/2305.03911v2))
-- **(my arithmetic)** Plugging κ = 10⁻¹⁴ m² into the table above predicts ≈7.5 mL/s, about 5× faster than a real shot.
-  Matching ~1.6 mL/s needs an *effective* κ ≈ 2 × 10⁻¹⁵ m². This is consistent with the puck compressing at 9 bar, and it shows why
-  Darcy can't be used to predict shot time from first principles. It explains *direction and shape*, not absolute numbers.
+- Corrochano et al. 2015: Darcy fits flow vs pressure for coffee beds, κ ≈ 10⁻¹³–10⁻¹⁴ m². Kozeny–Carman from dry particle sizes disagreed and needed a tortuosity correction. **[PR] (abstract)**. The full text is on a blocked host ([J. Food Eng. 150:106–116](https://research.birmingham.ac.uk/files/18167003/Corrochano_et_al_New_methodology_estimate_Journal_Food_Engineering_2015.pdf)).
+- Darcy-like flow holds only below ~5 bar. Near 9 bar, flow *saturates* (poroelastic puck) **[PR] (abstract)** ([arXiv 2512.21528](https://arxiv.org/html/2512.21528v1); Physics of Fluids 38, 063113 (2026), DOI 10.1063/5.0319611).
+  Consistent with this, Cameron 2020 found that at 9 bar "clogging at fine grind settings" occurred, so they ran their experiments at 6 bar **✔ full text** (p. 641).
+- **(my arithmetic)** κ = 10⁻¹⁴ m² in the table predicts ≈6.4 mL/s, ~4× a real shot. Matching 1.6 mL/s needs an *effective* κ ≈ 2.5 × 10⁻¹⁵ m².
+  Darcy gives direction and shape, not absolute shot times.
+- New, not read: a 2026 *Royal Society Open Science* paper relating permeability to connected pore fraction via X-ray micro-CT ([Lancaster eprint](https://eprints.lancs.ac.uk/id/eprint/236512)) **[PR] (abstract)**.
 
-### 1.3 Kozeny–Carman (permeability from particles)
+### 1.3 Kozeny–Carman and fines
 
 ```
 κ = d² · ε³ / (180 · (1 − ε)²)
 ```
 
-`d` = effective particle diameter (Sauter mean, m). `ε` = bed porosity (void fraction, unitless). 180 is the
-Carman constant for packed spheres. (Textbook form. Corrochano 2015 shows it needs a tortuosity correction for coffee.)
+`d` is the effective (Sauter-mean) diameter and `ε` the porosity. κ ∝ d², and the Sauter mean is dominated by small particles, so **fines control flow**.
 
-What it means in practice:
-- **κ ∝ d².** Halving the effective particle size cuts permeability about 4×. The Sauter mean is dominated by *small*
-  particles, so **fines control flow**. Smrke et al. 2024 showed this directly. They added sieved fines (<100 µm) to grounds,
-  and a higher share of fines lowered bed permeability, slowed the flow and lengthened the shot. For the same median size, different
-  grinders produced different shares of fines. **[PR]** ([Sci. Rep. 2024, s41598-024-55831-x](https://www.nature.com/articles/s41598-024-55831-x.pdf))
-  Their slides add that a good sensory result was still possible with relatively high fines ([ZHAW slides](https://zhaw.ch/storage/lsfm/institute-zentren/icbt/analytische-chemie/analytische_technologien/coffee-excellence-center/zhaw-icbt-cec-woc-rolesoffines-smrke.pdf)).
-- **Porosity matters a lot.** (my arithmetic) Going from ε = 0.30 to 0.35 raises ε³/(1−ε)² by ×1.84. Dose, tamp and distribution change ε, so they confound grind.
-- Espresso grinds are typically **bimodal** (a fines peak plus a main peak) ([Smrke 2024](https://www.nature.com/articles/s41598-024-55831-x.pdf)). A single "d" is a simplification.
-- Extraction dissolves solids, so porosity and permeability rise during the shot. Uneven flow paths can then run away from each other: positive feedback, i.e. channeling.
-  **[PR]** Lee, Smith & Arshad 2023, Physics of Fluids, DOI 10.1063/5.0138998 ([arXiv 2206.12373](https://arxiv.org/pdf/2206.12373v2)).
+**Smrke, Eiermann & Yeretzian 2024 [PR] ✔ full text** ([Sci. Rep. 14:5612](https://www.nature.com/articles/s41598-024-55831-x.pdf); read from [mirror PDF](https://pages.uoregon.edu/chendon/coffee_literature/coffee_lit_rev/2024_ep1_fines_nicole_battefeld-montgomery.pdf)):
+- Setup: **one grinder**, a Bentwood Vertical 63, whose scale reads burr spacing in µm (settings 160, 170, 180, 190, 210, 250). One coffee (Costa Rica, pulped natural, 143 Colorette Pt).
+  Doses were 20 g → 40 g at 9 bar on a Victoria Arduino Black Eagle with a VST 20 g basket and 20 kgf tamp, in 3 replicates. Particle sizes were measured by imaging (Camsizer X2), not laser diffraction.
+- Sieved fines (<120 µm sieve) were added at 1, 2 or 4 g to coarser grinds. **More fines → lower permeability → lower flow → longer time.**
+  Flow-profile shapes did not change, so the authors conclude fines "are from a practical standpoint only modifying coffee bed permeability".
+- Fines share (volume <100 µm) without added fines fell from ≈25.6 % (X50 ≈ 232 µm) to ≈15.0 % (X50 ≈ 352 µm) across the setting range. The relationship is a 2nd-order polynomial in burr spacing **(fig-read, Fig. 2)**.
+- A PLSR on the whole size distribution: particles <150 µm lengthen the shot, 150–250 µm are neutral, and >250 µm shorten it. Shot time was predicted well from **fines share + X50** (both significant, similar weight).
+- Shots of <10–15 s still reached 17–18 % EY (>80 % of the maximum). Maximum EY came at shots >40 s. The taster's best cup was at ~30 s and 19–20 % EY, and **no sensory penalty from added fines** was found (single Q-grader, not blind).
+- Correction: the line "for a given median grind size, different grinding technologies can yield a different share of fines" is the paper's *background*, citing the authors' 2020 capsule study. It was not shown here.
+
+Cameron 2020 **✔ full text**: at EK43 setting 2.5, **99 % of particles (by count) are <100 µm and they make up 80 % of the surface area**. Grinding finer *raises the share* of fines, but **the fines' size stays the same**. Boulder size follows burr gap (Fig. 2).
+Uman 2016 **✔ full text**: 99 % of particles by count are below ~70 µm (EK43, Turkish burrs, setting 2.7).
+
+Other points:
+- Porosity matters: going from ε = 0.30 to 0.35 raises ε³/(1−ε)² by ×1.84 (my arithmetic). Dose and distribution confound grind.
+- Dissolution raises permeability during the shot, and uneven paths can run away (channeling) **[PR] (abstract)** Lee, Smith & Arshad 2023, Phys. Fluids, DOI 10.1063/5.0138998 ([arXiv 2206.12373](https://arxiv.org/pdf/2206.12373v2)).
 
 ### 1.4 Extraction yield, TDS and the brew chart
 
 ```
 EY (%) = TDS (%) × beverage mass (g) / dose (g)
 ```
-Example **[P]**: 36 g of espresso at 10 % TDS from 18 g → EY = 10 × 36/18 = **20 %** ([Barista Hustle control chart](https://www.baristahustle.com/?p=2173)).
 
-- **TDS** (total dissolved solids, % by mass, measured with a refractometer) = *strength*. **EY** = how much of the dry coffee dissolved.
-- **SCA brewing control chart (filter coffee):** "ideal" 1.15–1.35 % TDS at 18–22 % EY (European chart 1.30–1.55 % TDS) **[standard]** ([SCA Uniformity of Extraction procedure](https://sca.coffee:443/s/SCA-Uniformity-of-Extraction-Procedure-2.pdf)). The chart's "bitter/underdeveloped" labels date from 1950s consumer work. UC Davis criticised them for mixing *descriptions* with *preferences* ([SCA News, Towards a New Brewing Chart](https://sca.coffee/sca-news/25/issue-13/towards-a-new-brewing-chart)).
-- **Espresso:** EY is commonly given as 18–22 % ([Kaffeemacher, P](https://kaffeemacher.de/en/blogs/kaffeewissen/refractometer-and-tds)), or more broadly 15–25 % ([Wikipedia: Coffee extraction](https://en.wikipedia.org/wiki/Coffee_extraction)). Espresso TDS: worked examples use ~10 %. One forum source says 10–13 % is commonly preferred **[F]** ([home-barista](https://www.home-barista.com/tips/espresso-brewing-control-chart-t10420.html)). I could **not verify** an official espresso TDS band (the often-quoted "8–12 %" is unconfirmed).
-- **Fixed ratio ⇒ one degree of freedom.** At a fixed ratio, TDS and EY move together on one line. Beanz fixes dose and ratio, so **grind (→ time) is effectively the only extraction lever it controls**. That makes a time-based model reasonable.
-- **Grind vs EY is not monotonic.** Cameron et al. 2020 predicted that EY falls steadily as the grind gets coarser, assuming even flow. Experiments (Mahlkönig EK43) instead showed EY **peaking at an intermediate setting** and falling at very fine settings. Fine settings also gave **poor reproducibility**, which they attributed to uneven flow. **[PR]** ([Matter 2(3):631–648, DOI 10.1016/j.matt.2019.12.019; summary at PNNL](https://www.pnnl.gov/publications/systematically-improving-espresso-insights-mathematical-modeling-and-experiment)). The paper also notes espresso is "typically ground at GS 1.3–2.3" on that grinder, depending on the coffee ([search excerpt of paper](https://www.researchgate.net/publication/338760889_Systematically_Improving_Espresso_Insights_from_Mathematical_Modeling_and_Experiment)).
-  Their headline recipe: cut the dose (example 15 g) and grind *much coarser* to reach the same EY more reproducibly. This gives fast shots (<15 s) and lower concentration ([Newcastle blog summary, P](https://blogs.ncl.ac.uk/react/tag/coffee); [Scientific American](https://www.scientificamerican.com/podcast/episode/espresso-may-be-better-ground-coarser/)). Secondary sources disagree on the exact peak setting (1.5 vs 1.7 vs 1.3), so verify in the full text before quoting it.
-- **Extraction kinetics:** Moroney et al. 2015 model two stages of extraction from each grain: a **fast** one from broken surface cells and a **slow** one from intact cells inside, on top of a double-porosity bed (pores between grains and within grains). **[PR]** ([Chem. Eng. Sci. 137:216–234, record](https://pure.ul.ie/en/publications/modelling-of-coffee-extraction-during-brewing-using-multiscale-me/)). Schmieder et al. 2023 varied grind, flow rate and temperature in espresso and found **flow rate had the strongest effect** on solids in the cup. The flow-rate effect was stronger at finer grinds and higher temperatures. **[PR]** ([Foods 12(15):2871](https://pubmed.ncbi.nlm.nih.gov/37569140/)).
+- Cameron 2020 restates the SCA guidance: coffee "most frequently tastes best" at **17–23 % EY**, with >23 % typically bitter and <17 % often sour **✔ full text** (p. 632).
+  Filter-coffee chart: 1.15–1.35 % TDS at 18–22 % EY ([SCA](https://sca.coffee:443/s/SCA-Uniformity-of-Extraction-Procedure-2.pdf)). I could **not verify** an official espresso TDS band.
+- Fixed dose and ratio leave one degree of freedom, so **grind (→ time) is Beanz's only extraction lever**. A time-based model is reasonable.
+- **Grind vs EY is not monotonic — Cameron 2020 [PR] ✔ full text.** With 20 g → 40 g at 6 bar and 92 °C (EK43, San Remo Opera, Puqpress at 98 N, 5 replicates per point):
+  - The model, assuming uniform flow, predicts EY rising steadily as the grind gets finer. Measured EY instead **peaks at setting 1.7 (≈23 %)** and falls at finer settings (≈21.3 % at 1.1) **(fig-read, Fig. 4B)**.
+  - The estimated EY deficit from partial clogging is **2.6 %, 6.1 % and 13.1 %** at settings 1.5, 1.3 and 1.1 (p. 643).
+  - The same 22 % EY was reached at settings 1.3 and 2.0, but these cannot be chemically identical cups. Espresso is "typically ground at GS 1.3–2.3" on the EK43, depending on the coffee.
+  - Their recipe: down-dose to 15 g and grind much coarser, giving the same EY with high reproducibility in "very fast shots (<15 s)". A café using it cut coffee per drink by 25 % and shot times to ~14 s.
+- **Extraction kinetics:** Moroney et al. 2015 describe fast and slow extraction stages **[PR] (abstract)** ([record](https://pure.ul.ie/en/publications/modelling-of-coffee-extraction-during-brewing-using-multiscale-me/)).
+  Schmieder et al. 2023 found flow rate had the strongest effect on solids, and more so at finer grinds and higher temperatures **[PR] (abstract)** ([Foods 12(15):2871](https://pubmed.ncbi.nlm.nih.gov/37569140/)).
 
 ---
 
 ## 2. Bean properties and the right grind
 
-Convention: **"finer"** = a lower setting is needed to hit the same time and yield. **Magnitude**: no source I found quantifies any of
-these in seconds or grind steps. The magnitudes in §6 are hand-set priors, not research results.
+Convention: **"finer"** = a lower setting is needed for the same time and yield. Magnitudes in steps are **not published** for any property. §6 priors are hand-set.
 
-| Property | Direction | Mechanism | Evidence | Key sources |
+| Property | Direction | Mechanism and numbers | Evidence | Key sources |
 |---|---|---|---|---|
-| **Roast level** (light → dark) | Light needs **finer**, dark **coarser** | Light roasts are denser and less porous and brittle, so they make fewer fines and flow faster. Dark roasts are more porous and soluble. Mass loss in roasting roughly halves true density (green ≈1.17–1.27 g/cm³ → roasted ≈ half) | **Plausible→established in practice**: strong practitioner agreement and a sound mechanism, but no controlled study of setting vs roast found. Solubility is mixed: espresso TDS rose with roast degree (one Ethiopian coffee, 4 roasts), while in AeroPress, EY *fell* once roast mass loss exceeded ~12–14 % | [Counter Culture, V](https://counterculturecoffee.com/blogs/counter-culture-coffee/coffee-basics-grind-size); density from [US patent 9936717](https://image-ppubs.uspto.gov/dirsearch-public/print/downloadPdf/9936717); TDS vs roast [PR, PMC7994670](https://pmc.ncbi.nlm.nih.gov/articles/PMC7994670); EY vs roast [PR, Lindsey et al. 2024 Sci. Rep.](https://doaj.org/article/4e0bbfc37b6b41c285199934d52c4eae); roaster data [P, Royal Coffee](https://royalcoffee.com/how-might-roasting-affect-drip-extraction-a-detailed-analysis/) (≈1 % less extraction per 133 s more roast time, informal) |
-| **Bean density / altitude** | Denser / higher-grown → **finer** | Harder beans fracture into fewer fines | **Plausible (weak).** Altitude correlates with green density, but other factors matter (latitude, soil, cultivar). No grind-setting data found. Roasting changes density far more than origin does | [Roast Magazine](https://www.roastmagazine.com/stories/beyond-elevation); [Royal Coffee density, P](https://royalcoffee.com/green-coffee-analytics-part-iv-density/) |
-| **Processing** (washed / natural / honey / anaerobic) | Practitioner consensus: natural **coarser** than washed, honey in between. Anaerobic unknown | Claimed: naturals are more degraded/soluble and extract faster | **Folklore→plausible.** Consistent retailer advice, but no measurements. Lab result: **particle size distribution is independent of origin and processing** (Uman et al. 2016, EK43, laser diffraction), so any effect has to come from solubility or flow chemistry, not fines | [Clive, V](https://clivecoffee.com/blogs/learn/your-coffee-bag-can-help-you-be-a-better-barista); [Uman 2016 PR](https://link.springer.com/article/10.1038/srep24483) |
-| **Species** (arabica vs robusta) | Unknown | Robusta is often said to be harder and gives more crema. True density 0.95–1.16 g/cm³ vs arabica 0.91–1.09 in one study (roast not separated) | **Unknown.** Crema claim well repeated (qualitative) | [FAO/AGRIS record, Gayo coffee](https://agris.fao.org/search/en/records/67dac2ad677d8be0233bb422); [Seattle Coffee Gear, V](https://www.seattlecoffeegear.com/blogs/learning-center/arabica-vs-robusta) |
-| **Variety** (e.g. Ethiopian heirloom) | Unknown | Heirloom lots mix bean sizes | **Folklore.** No data | [Sample Coffee, V](https://samplecoffee.com.au/coffee/beriti) |
-| **Days since roast / CO₂** | **Conflicting** for very fresh beans: some say slow (CO₂ resists flow → coarser), others say *fast and erratic*. Ageing beans → shots speed up → **finer** over a bag's life | CO₂ outgassing (fastest in the first 24–72 h, then slows over weeks); staling changes brittleness and fines | **Plausible** for drift within a bag (very widely reported); **weak/conflicting** for the fresh-bean direction. Barista Hustle's controlled test (3 days vs 3 months off roast) found **no significant difference in total shot time** **[P]** | [Barista Hustle, P](https://www.baristahustle.com/?p=215108); [Clive "too fresh", V](https://clivecoffee.com/blogs/learn/is-your-coffee-too-fresh); [home-barista ageing thread, F](https://www.home-barista.com/tips/grinding-finer-as-coffee-ages-t97839.html); [Papel Espresso, V](https://www.papelespresso.com/?p=36835) |
-| **Bean temperature / freezing** | Cold or frozen beans grind **finer and more uniform** → slower shot at the same setting → set **coarser** | Brittle fracture when cold | **Established** for particle size (Uman 2016: colder → narrower distribution, smaller mean; biggest change between room temperature and −19 °C). **Plausible** for shot time (blog tests: frozen-ground doses ran slower) | [Uman 2016 PR](https://link.springer.com/article/10.1038/srep24483); [Clive Weber Bean Cellar test, V](https://clivecoffee.com/blogs/learn/weber-workshops-bean-cellar-experimenting-with-freezing-coffee); Pignatone et al. 2026 Appl. Sci. 16:4886 on bean thermal treatments (results not read) [PR](https://www.mdpi.com/2076-3417/16/10/4886) |
-| **Bean moisture / storage** | Unknown | (none measured) | **Folklore.** No data found | – |
-| **Decaf** | **Conflicting**: some say coarser (more fines), some say finer | Decaffeination alters cell structure and solubility. Decafs are often roasted darker | **Folklore.** Contradictory retailer advice | [Complete Home Barista, V](https://completehomebarista.com/faqs/decaf-health/does-decaf-adjust-grind-or-time/); [home-barista, F](https://www.home-barista.com/tips/dialing-in-decaf-coffee-t79972.html) |
-| **Blend vs single origin** | No direction | A blend's particle size distribution is a mix of its components' distributions (per Gagné, relayed by Rao) | **Plausible** (variance, not direction) | [Scott Rao, P](https://www.scottrao.com/blog/2021/3/8/solubility-matching-and-blending-coffee) |
-| **Bean size / screen size** | Unknown | – | **No evidence found** | – |
+| **Roast level** (light → dark) | Light **finer**, dark **coarser** | Darker beans are more porous and brittle. They shatter into **more fines at the same setting**, so they run slower and need to be ground coarser. Roasting expands volume by up to 80 %, dark roasts lose ~20 % of dry matter, density falls from ~1.3 (green) to ~0.7 (dark) and porosity rises to ~0.5 (figures cited in Smrke 2018's introduction ✔ full text; the paper prints the densities as "kg/m³", which must mean g/cm³). Roasters' measurements: dark roast gave more fines at every setting tested (Royal Coffee). Median 305 µm just past first crack vs 120 µm past second crack at a constant setting (BeanScene). Both are search excerpts, not read in full | **Plausible → established in direction** (mechanism, consistent practitioner measurements). **Magnitude unknown**; no peer-reviewed setting-vs-roast study found | [Smrke 2018 PR](https://pages.uoregon.edu/chendon/coffee_literature/old_literature/2018%20J.%20Agric.%20Food%20Chem.,%20Offgassing%20roasted%20coffee.pdf); [Royal Coffee P](https://royalcoffee.com/grinder-alignment-an-evaluation-of-consistency-cupping-settings-and-the-impact-of-roast-degree/); [BeanScene P](https://www.beanscenemag.com.au/inside-a-coffee-roast/); [Perfect Daily Grind P](https://perfectdailygrind.com/2021/05/why-are-some-coffee-beans-harder-to-grind-than-others/); TDS vs roast [PMC7994670 PR](https://pmc.ncbi.nlm.nih.gov/articles/PMC7994670) (abstract) |
+| **Roast level → CO₂** | Darker = **more gas** | Whole beans, 400 h at 35 °C: light **2.5–2.8**, medium **4.7–6.6**, dark **8.5–11.9 mg/g**. Roast degree matters more than roast speed. Weibull time-scales were 153–377 h, from a fast mechanism (~20 % of the gas, λ ≈ 38 h) plus a slow one (λ ≈ 183 h). Light roasts were still degassing after 800 h (1 month). **Up to 75 %** of trapped gas left during or within 90 s of grinding (fresh coffee). Ground Robusta released up to 3.9 mg/g vs Arabica up to 3.0 | **Established (✔ full text)** for gas amounts. Its effect on espresso flow is not measured | [Smrke et al. 2018 J. Agric. Food Chem. 66:5293](https://pages.uoregon.edu/chendon/coffee_literature/old_literature/2018%20J.%20Agric.%20Food%20Chem.,%20Offgassing%20roasted%20coffee.pdf) |
+| **Bean density / altitude** | Denser → **finer** | Harder beans fracture into fewer fines. Roast changes density far more than origin does | **Plausible (weak)**. No grind data | [Roast Magazine](https://www.roastmagazine.com/stories/beyond-elevation) |
+| **Origin & processing** | Practitioners: natural **coarser** than washed | Uman 2016 **✔ full text**: 4 coffees (Guatemala W, El Salvador W, Tanzania W, Ethiopia N), all Agtron 59–68, on one EK43 with Turkish burrs at setting 2.7, gave "a very similar grind distribution". The two pairs differed slightly (fines cut-off 76.4 ± 3.5 vs 69.6 ± 3.1 µm). Only **one** natural, roasted lighter (filter, Agtron 68), so process is confounded with roast | **Folklore → plausible** for a flow effect; any effect would come from solubility, not particle size | [Uman 2016 PDF](https://pages.uoregon.edu/chendon/publications/2016/26.%20Sci.%20Rep.,%20Grinding.pdf); [Clive V](https://clivecoffee.com/blogs/learn/your-coffee-bag-can-help-you-be-a-better-barista) |
+| **Species** (robusta) | Unknown | Ground Robusta degassed more than Arabica (3.9 vs 3.0 mg/g, Smrke 2018 ✔) | **Unknown** for grind | as above |
+| **Days since roast / CO₂** | **Conflicting** for very fresh beans (slow vs fast and erratic). Within a bag, shots speed up over time → **finer** | CO₂ time-scales of ~1–2 weeks at 35 °C (likely slower at room temperature), and darker roasts carry ~3.7× more gas. Smrke 2018 also notes some CO₂ is "bound" and released only on wetting, which explains residual crema in old coffee. **No controlled study of CO₂ vs espresso flow found** (two searches this pass). Barista Hustle's 3-day vs 3-month test found no significant total-time difference **[P]** | **Plausible** for drift; **weak/conflicting** for the fresh-bean sign; **plausible** that the effect scales with roast darkness | [Smrke 2018 ✔](https://pages.uoregon.edu/chendon/coffee_literature/old_literature/2018%20J.%20Agric.%20Food%20Chem.,%20Offgassing%20roasted%20coffee.pdf); [Barista Hustle P](https://www.baristahustle.com/?p=215108); [SCA Coffee Decoded P](https://sca.coffee/sca-news/coffee-decoded-9-fresh-coffee); [home-barista F](https://www.home-barista.com/coffees/why-coffee-needs-to-rest-before-making-espresso-t1289-60.html) |
+| **Bean temperature** | Cold beans → **finer and narrower** grind → slower at the same setting → set **coarser**. Warm burrs → coarser → faster | Uman 2016 **✔ full text**: cooling from 20 °C to −196 °C cut the modal particle size by **31 %**. The distribution narrows, with the **biggest change between 20 °C and −19 °C** (freezer). The fines cut-off was 70 ± 3 µm at 20 °C, 73 at −19 °C, 63 at −79 °C and 61 at −196 °C. The authors *propose* (not measured) that cafés grind finer through the day because warm burrs produce coarser particles | **Established** for particle size; **plausible** for shot time. Direction is disputed by one retailer (Papel says grind finer); forum users say coarser | [Uman 2016 PDF](https://pages.uoregon.edu/chendon/publications/2016/26.%20Sci.%20Rep.,%20Grinding.pdf); [home-barista F](https://www.home-barista.com/tips/frozen-coffee-beans-grind-from-freezer-or-room-temperature-t54143.html); [BeanScene grind temperature P](https://www.beanscenemag.com.au/how-grind-temperature-impacts-extraction) (excerpt: no significant correlation of grind temperature with shot weight); Pignatone 2026 not readable |
+| **Decaf** | **Conflicting** | – | **Folklore** | [Complete Home Barista V](https://completehomebarista.com/faqs/decaf-health/does-decaf-adjust-grind-or-time/) |
+| **Blend** | No direction | A blend's particle sizes are a mix of its components' | **Plausible** (variance) | [Scott Rao P](https://www.scottrao.com/blog/2021/3/8/solubility-matching-and-blending-coffee) |
+| **Moisture, bean size, variety** | Unknown | – | No evidence | – |
 
 ---
 
-## 3. Non-bean factors that confound grind (what the label can't explain)
+## 3. Non-bean factors that confound grind
 
 | Factor | Effect | Evidence |
 |---|---|---|
-| **Grinder burr geometry** | Different grinders give different fines shares at the same median size. Conical burrs tend to be bimodal | **Established** ([Smrke 2024 PR](https://www.nature.com/articles/s41598-024-55831-x.pdf)) |
-| **Zero point and dial calibration** | The dial's "0" rarely equals true burr contact. A misaligned zero grinds coarser than the number says. Every machine has an offset | **Established in practice** ([Clive/Eureka zero point, V](https://support.clivecoffee.com/en/eureka-mignon-series-how-to-dial-in-from-the-zero-point); [La Marzocco Home, V](https://home.lamarzoccousa.com/?p=327933)) |
-| **Microns per step** | Vendor and user figures: Acaia Orbit 7.5 µm per tick, Timemore 8.8 µm per click, Baratza Vario ~9 µm per micro-step (user guess). Not comparable across grinders | **Vendor/forum** ([Acaia, V](https://help.acaia.co/hc/en-us/articles/8970645292820-Orbit-Grinder-Glossary); [home-barista Vario, F](https://www.home-barista.com/grinders/baratza-vario-grind-size-by-steps-t68245.html)) |
-| **Non-linearity near zero** | Each step toward burr contact adds proportionally more fines | **Plausible** ([Medium calibration write-up, P/F](https://medium.com/@markalshemmeri/calibrating-a-coffee-grinder-ed55315c1390)); Malvern laser-diffraction note: a large share of fines at the smallest gap ([V](https://www.malvernpanalytical.com/en/learn/knowledge-center/application-notes/AN121220DistributionOfCoffee)) |
-| **Burr wear and grinder heat** | Grind drifts. A warm grinder reportedly grinds coarser and speeds shots up | **Plausible** ([BeanScene, P](https://www.beanscenemag.com.au/why-grinds-become-coarser-when-the-grinder-heats-up-and-its-impact-on-extraction-speed)) |
-| **Dose and basket** | Dose changes puck height and porosity. A home log showed the same 16→19 g dose change cost 5 s at one setting and 13 s one step finer | **Established direction**; the magnitude is one user's anecdote ([home-barista, F](https://www.home-barista.com/tips/effect-dose-and-grind-graphical-representation-t22537.html)) |
-| **Puck prep and channeling** | Uneven flow runs away (positive feedback), giving fast shots with low EY. Worse at fine settings | **Established** ([Lee 2023 PR](https://arxiv.org/pdf/2206.12373v2); [Cameron 2020 PR](https://www.pnnl.gov/publications/systematically-improving-espresso-insights-mathematical-modeling-and-experiment)) |
-| **Water temperature** | Higher temperature raises extraction. Its effect on flow interacts with grind. In drip, temperature at fixed TDS/EY barely changed the sensory profile | **Established** ([Schmieder 2023 PR](https://pubmed.ncbi.nlm.nih.gov/37569140/); [Batali 2020 PR](https://www.nature.com/articles/s41598-020-73341-4)) |
-| **Pressure and pre-infusion** | Flow is nearly pressure-independent around 9 bar. Pre-infusion flow rate barely moved EY (19.5–20.0 %) in one vendor test, but adds time before first drops | **[PR]** [arXiv 2512.21528](https://arxiv.org/html/2512.21528v1); **[V]** [Decent](https://decentespresso.com/docs/the_impact_of_the_preinfusion_flow_rate_on_espresso_extraction) |
-| **Water chemistry, retention** | Affect taste and extraction, and retention adds stale grounds. No grind-time numbers found | Not quantified here |
+| **Grinder burr geometry** | Particle-size distributions are bimodal (fines + boulders) on flat burrs (EK43 ✔ Cameron, Uman; Vertical 63 ✔ Smrke). Fines share at a given median depends on grinder technology | Bimodality **established**. The grinder-dependence claim comes from Eiermann et al. 2020 (capsules, cited by Smrke 2024; not read) |
+| **Zero point / dial offset** | Every machine has an offset. On the Barista Express the **inner (upper) burr shifts the whole outer-dial range** | **Established in practice** (§3.1) |
+| **Non-linearity near zero** | The fines share rises faster as the gap closes (Smrke: 2nd-order polynomial ✔). Near burr contact, flow clogs (Cameron ✔) | **Established** in two lab datasets |
+| **Burr / grinder heat** | Warm burrs → coarser (Uman hypothesis) → shots speed up through a session | **Plausible** ([BeanScene P](https://www.beanscenemag.com.au/why-grinds-become-coarser-when-the-grinder-heats-up-and-its-impact-on-extraction-speed)) |
+| **Dose and basket** | Dose changes puck height and porosity. Cameron's model: at fixed 40 g out, raising the dose from 16 to 24 g lowers predicted EY by ~4–6 points at a given setting (≈5.6 at GS 1.1, ≈3.6 at GS 2.3; fig-read, Fig. 3A) | Direction **established** |
+| **Tamp force** | No appreciable effect on time or EY across the range tested (Cameron ✔) | **Established** for one café setup. Don't model tamp |
+| **Puck prep / channeling** | Gets worse at fine settings: EY deficit up to 13 % and larger scatter in shot time | **Established** (Cameron ✔; Lee 2023 abstract) |
+| **Pressure** | At fixed ratio, lower pressure → higher EY (Cameron model, Fig. 3B). Flow saturates near 9 bar (poroelastic, abstract) | **[PR]** |
+| **Water temperature** | Higher temperature raises extraction and interacts with grind | **[PR]** Schmieder 2023 (abstract) |
+
+### 3.1 Breville/Sage Barista Express grinder: what is (and isn't) known
+
+All from **search excerpts** of vendor, practitioner and forum pages. The hosts were blocked, so nothing was read in full and **nothing here is peer reviewed**.
+
+| Fact | Value | Source / strength |
+|---|---|---|
+| Burr type | Stainless-steel **conical** burrs ("precision conical burr grinder") | Breville product pages **[V]** |
+| Outer dial | **16 settings** on the original BES870/BES870XL. The *Barista Express Impress* (BES876) uses a **25-setting** dial, so don't mix up guidance | Breville CA page, notice-facile listing **[V]**; Complete Home Barista **[P]** |
+| Inner (upper) burr | Numbered upper-burr carrier, moved one number at a time (remove hopper, lift burr, move the handle one number). Moving it finer extends the range in the fine direction. **Older units have a non-adjustable upper burr.** Perc Coffee says "most Barista Express machines need a grinder burr calibration of 2" (ambiguous wording, unverified) | Breville manual excerpt (manualslib) **[V]**; Seattle Coffee Gear **[V]**; Perc Coffee **[V/P]** |
+| Inner vs outer interaction | A higher inner number leaves less fine range on the outer dial (forum explanation). **No published ratio** of outer steps per inner step | home-barista **[F]** |
+| Microns per step | **Not published, not found.** Micron tables online are for the Barista *Pro*, and their own author warns they don't transfer to the Express | Complete Home Barista **[P]** |
+| Seconds per step | "about **3 s** per step" (Perc Coffee). Another source says 5–10 s per setting. Consistent with the §6.2 picture of a step being worth more seconds when the shot is slow | **[V/P]** |
+| Basket | 54 mm portafilter | Breville **[V]** |
+| Particle-size data for this grinder | **None found**. Informal sieve tests exist only for Breville's standalone grinders (Dose Control Pro) | CoffeeGeek **[P]** |
+
+Implication: Beanz cannot convert Barista Express clicks to microns from the literature. It must learn the per-machine step→time slope and offset. An inner-burr change is a **re-zero event**.
 
 ---
 
 ## 4. Existing formulas, models and tools
 
-- **Darcy + Kozeny–Carman** (§1.2–1.3): good for direction and shape, unusable for absolute prediction without measured permeability.
-- **Cameron et al. 2020**: continuum extraction + Darcy flow model, experimentally calibrated on the EK43. Practical result: reproducibility is better at coarser grind with a lower dose. EY peaks at an intermediate grind. No grind-setting *predictor* for arbitrary beans.
-- **Moroney et al. 2015/2016**: multiscale fast/slow extraction kinetics, for filter/immersion. **Lee et al. 2023**: channeling as a two-pathway instability. **Poroelastic model (2025/26)**: flow saturating with pressure.
-- **Published bean→grind predictors or apps:** **none found.** Searches turned up no peer-reviewed or vendor model that predicts a grind setting from bean attributes. Grinder makers publish rough method charts (e.g. a [DF64 grind chart, V](https://cdn.shopify.com/s/files/1/0774/3632/2009/files/1_DF64_Grind_Size_US.pdf)), not bean-specific settings. The README's statement that "there is no validated equation" stands.
-- **Setting → time shape.** No controlled published dataset found. Forum opinion: it isn't linear ([home-barista, F](https://www.home-barista.com/tips/espresso-extraction-time-t92653.html)). A physics-derived form is in §6.2.
-- **Dial-in heuristics [P]:** fix dose and ratio, change one variable, use time as the output, then taste for the final tweak ([Barista Hustle](https://www.baristahustle.com/?p=2086); [SCA "Coffee Decoded: dialling in"](https://sca.coffee/sca-news/coffee-decoded-14-dialling-in)).
+- **Darcy + Kozeny–Carman:** good for direction and shape, not for absolute times.
+- **Cameron 2020 ✔:** a continuum extraction model fitted to EK43 data. Fitted parameters: D_s = 6.25 × 10⁻¹⁰ m²/s; rate constant k = 6 × 10⁻⁷ (units garbled in the PDF text, so treat as unverified). Bed volume fraction 0.8272 (taken from Moroney). It predicts EY, not grind settings, and only for homogeneous flow.
+- **Smrke 2024 ✔:** an empirical model predicting time from fines share and X50 (2nd-order polynomial). It needs measured particle sizes, which a home user doesn't have.
+- **Published bean→grind predictors:** **none found** (unchanged).
+- **Setting → time shape:** now has two lab datasets (§6.2).
 
 ---
 
 ## 5. Taste diagnostics
 
-- **"Sour = under-extracted, bitter = over-extracted"** is universal barista guidance **[P]**. For espresso, peer-reviewed sensory evidence is thin. I found none specific to espresso.
-- **Drip coffee sensory studies [PR]:** Frost, Ristenpart & Guinard 2020 (J. Food Sci. 85(8)) found that, across three roasts, coffee was **more bitter *and* more sour at higher TDS** and sweeter at lower TDS. Bitterness peaked at high TDS *and* high EY ([SCA summary](https://sca.coffee/sca-news/25/issue-13/towards-a-new-brewing-chart); [summary in PMC7536440](https://pmc.ncbi.nlm.nih.gov/articles/PMC7536440)).
-  So sourness is not a clean "low extraction" marker. Strength drives it too.
-- **People differ:** the 2023 Sensory and Consumer Brewing Control Chart found **two consumer preference clusters** with different likes and dislikes across TDS and EY **[PR]** (Guinard et al., J. Food Sci. 88(5):2168–2177, DOI 10.1111/1750-3841.16531; [UC Davis news](https://coffeecenter.ucdavis.edu/news/uc-davis-coffee-center-contributes-research-new-brewing-control-chart)).
-- **Reliability:** evidence strength is **plausible** for the direction of taste tags (sour → more extraction) at a fixed ratio, and **weak** for their magnitude. Channeled shots can taste sour *and* bitter (uneven extraction). Home users often confuse sour and bitter (common practitioner observation; I found no measurement).
+- "Sour = under, bitter = over" is barista guidance **[P]**. Cameron restates the SCA 17–23 % band ✔. Cameron also notes that clogged (fine) shots can taste "both bitter and acidic" ✔.
+- **Guinard et al. 2023 [PR] ✔ full text** ([J. Food Sci. 88:2168](https://pages.uoregon.edu/chendon/coffee_literature/coffee_lit_rev/2024_ep14_brew_control_chart_lance_hedrick.pdf); funded by the SCA "with underwriting from Breville"). **Drip coffee only.**
+  - Sensory chart: acid/sour, citrus and red fruit at **high TDS + low extraction**. Bitter, astringent and roasted at **high TDS + high extraction**.
+  - **Two consumer segments:** **57 %** liked low TDS with liking peaking at **18 % extraction** (they dislike bitter and sour). **43 %** had a saddle: they liked low-extraction/medium-high-TDS (sour, fruity) *and* high-extraction/medium-TDS (roasted) coffees.
+  - So at a fixed ratio, sour does lean toward low extraction, but strength drives it too. People differ.
+- Reliability for Beanz: **plausible** direction for taste tags, **weak** magnitude. Channeled shots can be sour *and* bitter.
 
 ---
 
 ## 6. Implications for the Beanz model
 
+### 6.0 Changes to §6 since first pass (action list for `prediction-model`)
+
+1. **Functional form (§6.2): downgrade "switch to log-time" to "test both".** Cameron's lab data is linear over 24–38 s, while Smrke's is convex over 9–66 s. Keep a linear-in-`u` baseline and a log-time candidate,
+   and choose by the eval **and** by the owner's history. Whichever wins, **cap a single correction at ≈4 steps** (assumption) and use a damped step after big misses.
+2. **Simulator truth (§6.3):** replace "power law with p ~ U(1.5, 2.5)" with a **blend** `t = (1−c)·linear + c·loglinear` with c ~ U(0, 1). Both are calibrated to the same target time and slope.
+   Add an optional **"cliff" scenario**: the steepest slope near target, and a plateau of ~60–70 s with high variance at very fine settings (Smrke/Cameron clogging).
+3. **Noise:** multiplicative, CV ≈ **5 %** near target, rising to **≈10 %** at settings finer than the clog point (Cameron Fig. 4A error bars, Smrke replicate spread; both fig-read).
+4. **Fresh-bean effect:** make it **roast-dependent**. Amplitude ∝ CO₂ ratio light : medium : dark ≈ **1 : 2 : 3.7** (2.7 / 5.6 / 10.0 mg/g, Smrke 2018), decaying as exp(−days/τ) with **τ ≈ 7–21 days**. Keep the **sign uncertain** (a scenario for each sign).
+5. **Roast prior:** keep the direction (light finer). Widen the prior sd to **1.5 steps** (magnitude unknown, and practitioner data hint it could be large). In the simulator, draw the true roast effect with the correct sign ~90 % of the time.
+6. **Process prior:** the evidence against a particle-size effect is weaker than stated before (one natural in Uman 2016). Keep natural +0.3 (coarser) at sd 0.5, unchanged otherwise.
+7. **New scenarios:** **frozen beans** (finer-acting by 0.5–1.5 steps, assumption, direction from Uman 2016). **Warm grinder** (back-to-back shots drift faster, magnitude unknown). **Inner-burr change** (re-zero: intercept jumps, slope kept).
+8. **Don't model tamp force** (Cameron: no appreciable effect). Do model dose.
+9. **Taste simulator:** two preference clusters at **57 % / 43 %** (Guinard 2023, drip). Cluster A has its sweet spot at a mid extraction. Cluster B tolerates both sour/fruity and roasted. Below the clog point, add a sour+bitter "uneven" tag probability growing with fineness (EY deficit 2.6 / 6.1 / 13.1 % at 1 / 2 / 3 increments past the peak, Cameron).
+10. **Darcy constants:** use the 54 mm basket (A = 2.29 × 10⁻³ m²) if any physics constants are used.
+
 ### 6.1 Ranked label-derivable features
 
-Magnitudes are **hand-set priors** (no published effect sizes exist). Units: Barista-Express steps (15-step scale) and fraction of
-scale `u`, assuming `k ≈ 3 s/step` near 27 s. "Finer" = negative.
+Magnitudes are **hand-set priors**, in Barista Express steps (16-position dial = 15 intervals; `u` = fraction of scale), with k ≈ 3 s/step near 27 s. "Finer" = negative.
 
-| Rank | Feature | Prior direction | Suggested prior mean (sd) | Evidence | Notes vs current MODEL.md §3.2 |
+| Rank | Feature | Prior direction | Prior mean (sd) | Evidence | Notes vs MODEL.md §3.2 |
 |---|---|---|---|---|---|
-| 1 | **Same coffee / same roaster** (`roaster`, `name`) | reuse that past dial-in point | treat as near-observation: shrink to past `u*` with sd ≈ 0.5 step | strongest practical signal (roasters are consistent; not studied) | Keep. Make it a first-class retrieval step before the regression |
-| 2 | **`roastLevel`** (5 levels) | light finer | ±1 step at the extremes (≈ ±0.067 u ≈ ±3 s), sd 1 step | plausible / strong practitioner agreement | Keep the legacy values, but give them a *prior sd* ≈ their own size. Magnitude is unverified |
-| 3 | **`intendedUse`** filter / omni | finer (proxy for light roast) | −0.5 step if roast not stated, sd 1 | plausible | Keep, only as a roast proxy (don't double-count when roast is stated) |
-| 4 | **Bag age** (`roastDate` → days at the shot) | within-bag drift: faster over time → finer | drift −0.2 s/shot (keep), **learned per user**; for <7 days: **mean 0, sd 1.5 steps, noise ×1.5** | drift plausible; fresh-bean direction conflicting | **Change** "<7 days +0.5" to a 0 mean with wide variance. Keep ">30 days −0.5" but with sd ≥ 0.5 |
-| 5 | **`process`** | natural/honey: *coarser* per practitioner consensus | natural +0.3, honey +0.15, anaerobic 0 (sd 0.5) | folklore→plausible; Uman 2016 found no particle-size effect | **Sign conflict:** MODEL.md has natural −0.3 (finer). Sources say coarser. Use a small prior and let ridge decide |
-| 6 | **`isDecaf`** | unknown | 0 (sd 1 step) | sources contradict | **Change** −0.5 → 0, variance only |
-| 7 | **Robusta content** (*new*, `robustaPct`) | unknown | 0 (sd 0.5) | unknown | Add the field (Italian blends often contain ~10–20 % robusta). Similarity key |
-| 8 | **`altitudeM`** | higher finer | −0.2 per +500 m above 1500 m (sd 0.3) | weak | Slightly weaker than current. Often missing |
-| 9 | **`tastingNotes`** | roast proxy only | – | weak | Keep only as a fallback for roast |
-| 10 | `origin`, `region`, `variety`, `isBlend` | none | similarity keys; blend → lower bag variance | weak | Keep as k-NN keys, not β |
+| 1 | **Same coffee / roaster** | reuse past dial-in | near-observation, sd ≈ 0.5 step | strongest practical signal | Retrieval step before regression |
+| 2 | **`roastLevel`** | light finer | ±1 step at the extremes, **sd 1.5** (was 1) | direction plausible→established; magnitude unknown | Widened sd (changed) |
+| 3 | **`intendedUse`** (filter/omni) | finer (roast proxy) | −0.5, sd 1 | plausible | Only when roast is missing |
+| 4 | **Bag age × roast** | drift faster over time → finer; fresh-bean sign unknown | drift learned per user; fresh window (<~14 d) mean 0, sd 1.5 steps × roast factor (light 0.5, medium 1, dark 1.5); noise ×1.5 | gas amounts ✔; flow effect unmeasured | **Changed:** freshness interacts with roast |
+| 5 | **`process`** | natural/honey coarser | natural +0.3, honey +0.15 (sd 0.5) | folklore→plausible | Sign conflict with MODEL.md (−0.3) remains; let ridge decide |
+| 6 | **`isDecaf`** | unknown | 0 (sd 1) | contradictory | – |
+| 7 | **`robustaPct`** (new) | unknown | 0 (sd 0.5) | Robusta degasses more | similarity key |
+| 8 | **`altitudeM`** | higher finer | −0.2 per +500 m above 1500 m (sd 0.3) | weak | often missing |
+| 9 | `tastingNotes`, `origin`, `variety`, `isBlend` | none | similarity keys only | weak | – |
 
-### 6.2 Functional form: setting → time (the linear model is only locally justified)
+### 6.2 Functional form: setting → time
 
-Derivation (plausible, not validated): Kozeny–Carman gives κ ∝ d². If the effective particle size grows roughly linearly with burr gap,
-and the gap is linear in the dial, `d ∝ (s − s₀)`. Then after the pre-infusion delay
+**Evidence (new this pass):**
 
+| Dataset | Range | What it shows | Fits (my arithmetic on fig-read points) |
+|---|---|---|---|
+| Cameron 2020 ✔ (EK43 dial 1.1–2.3, 6 bar, 20→40 g) | 24–38 s (×1.6) | Paper: "the relationship between shot time [and grind setting] is linear", R² = 0.995 (the caption says "inversely proportional", but the plotted fit is a straight line) | linear R² 0.994 · log-linear 0.989 · pure 1/GS 0.94. Slope ≈ **−11.4 s per 1.0 GS** |
+| Smrke 2024 ✔ (Vertical 63, burr gap 160–250 µm, 9 bar, 20→40 g) | ≈9–66 s (×7) | Times (mean of replicates, fig-read from Fig. 7): 250 µm ≈ 9 s, 210 ≈ 20, 190 ≈ 25, 180 ≈ 45, 170 ≈ 57, 160 ≈ 66 s | linear R² 0.84 · **log-linear R² 0.96** (≈ ×1.25 time per 10 µm finer) · power law in gap R² 0.96. Shape is S-like: steepest at 190→180 µm, flattening at 170→160 µm |
+
+**Reading:** inside a ±1.5× time window, linear and log-linear are indistinguishable. Across a wide window, the curve is convex, with a possible plateau at very fine settings (flow saturation/clogging).
+The physics derivation (κ ∝ d², d ∝ gap) still points toward convexity, but the power-law exponent is **not identifiable** without knowing the true zero.
+Fitted to Smrke with an assumed zero offset of 0 / 100 / 120 µm, it gives p ≈ 4.6 / 2.3 / 1.8 (my arithmetic). So don't fix p.
+
+**Recommendation (changed):**
 ```
-t − t_delay ∝ 1/κ ∝ (s − s₀)^(−2)     ⇒     d ln(t − t_delay)/ds = −2/(s − s₀)
+baseline:   t36 = a − k·u                                  (current)
+candidate:  ln(t36 − δ) = α − β·u     (δ ≈ 6 s; seconds/step = β_step·(t − δ))
 ```
+- With β_step ≈ 0.143 (3 s/step at 27 s): 1.7 s/step at 18 s, 4.9 s/step at 40 s, 7.7 s/step at 60 s (my arithmetic).
+- **First-shot correction from a 60 s choke:** linear says 11 steps coarser, log says 6.6. Real data could sit anywhere between them (Cameron-like vs Smrke-like). **Cap at ≈4 steps per move** and re-measure. This is safe under both forms.
+- Pick between the forms with (a) the eval using the blended simulator truth (§6.3) and (b) the owner's legacy Barista Express history (§7 Q1). Fit noise in log units if the log form wins.
 
-Over the espresso range that is close to **log-linear**:
+### 6.3 Simulator (`packages/model/src/eval/`)
 
-```
-ln(t36 − δ) = α − β · u        (δ ≈ the legacy delay, ≈ 6 s; β = per-machine, in "log-seconds per full scale")
-seconds per step = β_step · (t − δ)
-```
-
-Consequences **(my arithmetic)**, calibrated to the README's ~3 s/step at 27 s (β_step ≈ 0.14):
-- At 40 s: ≈ 4.9 s/step. At 18 s: ≈ 1.7 s/step. This neatly spans the "2–4 s/step" owners report and suggests that spread is partly *where on the curve* they measured.
-- **First-shot correction from a choked 60 s shot:** linear says (60 − 27)/3 = **11 steps coarser**. Log-linear says ln(54/21)/0.14 ≈ **6.6 steps**. The linear model overshoots badly far from target, which matters most for the first shot (the biggest error source in MODEL.md's eval).
-- Near the window (25–30 s) the two forms differ by <0.5 s, so this changes little once the bag is dialled in.
-- Noise is probably **multiplicative** too (a fixed % of time), so fit on the log scale with σ in log units.
-
-Recommendation: **implement `ln(t36 − δ)` linear in `u`** (still a conjugate normal model, so the existing Bayesian machinery carries over).
-Keep the linear model as a baseline in the eval and ship the log form only if the eval (with the nonlinear simulator below) beats it.
-Caveats: fines don't scale linearly with gap (more fines near zero → steeper at the fine end), flow saturates near 9 bar, and grinders differ. The exponent is therefore something to **learn per machine**; don't fix it.
-
-### 6.3 Simulator (`packages/model/src/eval/`): changes vs current assumptions
-
-| Current assumption (MODEL.md §2) | Proposed change | Why |
+| Current assumption (MODEL.md §2) | Proposed | Why |
 |---|---|---|
-| `t = a − k·setting` (linear truth) | Truth `t = δ + C·(s − s₀ + ε_machine)^(−p)`, with p ~ U(1.5, 2.5) and s₀ a per-machine zero offset; keep linear as a scenario | The model is currently tested on its own assumption (optimistic). Physics implies a convex curve |
-| Noise σ = 1 s additive | Multiplicative CV ≈ 3–5 % (assumption) plus additive 0.5 s | Variance grows with time; EY variance grows at extremes (a [blog replot of home data, P](https://rmckeon.medium.com/espresso-volcano-5f3e9b857322) saw more EY variance at coarse settings) |
-| Channeling 5 %, independent of setting | Probability rising as the grind gets finer (e.g. 3 % at target → 15 % at −3 steps) | Cameron 2020: fine settings are irreproducible |
-| Ideal setting = roast mean ± N(0, 1) | Add true feature effects drawn around the priors **with sign uncertainty** (process, decaf), plus features with true effect 0 | Tests that the ridge prior doesn't lock in folklore |
-| Aging −0.2 s/shot linear | Days-based drift (faster early, then slowing), a per-user drift rate, and a scenario where fresh beans run *fast/erratic* | Conflicting evidence; the model must learn the sign |
-| Taste follows time only | Taste from simulated EY/TDS with per-user sweet spot (2 preference clusters) and ~20 % tag confusion (assumption) | Guinard 2023 clusters; Frost 2020 shows sour/bitter aren't one axis |
-| Yield normalisation exact | Add a normalisation error (the shot doesn't flow linearly in time) | Currently optimistic |
-| – | Scenarios: frozen beans (all settings ~0.5–1 step "finer-acting", magnitude unknown), burr wear (k drifts across bags), dose changes | Confounders from §3 |
-| Compliant user | Some users skip steps or change dose | Realism |
+| `t = a − k·setting` | Truth `t = (1−c)·[t* − k(s−s*)] + c·[δ + (t*−δ)·exp(−β_step(s−s*))]`, c ~ U(0,1), plus a "cliff" scenario (plateau ~60–70 s, CV 10 %, at s < s* − 3). Per-machine offset s₀ | Cameron linear ✔, Smrke convex ✔ |
+| Noise σ = 1 s additive | Multiplicative CV ≈ 5 % near target, ≈ 10 % finer than the clog point, + 0.5 s additive | Fig-read scatter, both studies |
+| Channeling 5 % flat | Uneven-extraction probability rising with fineness (e.g. 3 % at target → 15 % at −3 steps). When it fires: faster or erratic time, and taste tagged sour+bitter | Cameron EY deficit 2.6 / 6.1 / 13.1 % |
+| Ideal setting = roast mean ± N(0,1) | True feature effects drawn around the priors, with sign uncertainty for process/decaf/fresh; roast sign correct ~90 % | Tests the ridge |
+| Aging −0.2 s/shot | Days-based: fresh effect A·r·exp(−days/τ), r = roast factor (1 : 2 : 3.7), τ ~ U(7, 21) d, sign ±; plus a slow per-user drift | Smrke 2018 ✔ |
+| Taste from time only | Taste from simulated EY/TDS; 2 clusters at 57/43; ~20 % tag confusion (assumption) | Guinard 2023 ✔ |
+| – | Scenarios: frozen beans (−0.5 to −1.5 steps effective), warm grinder (drift within a session), inner-burr re-zero, dose changes; **no** tamp effect | Uman ✔, Cameron ✔ |
 
 ### 6.4 Draft extraction fields (MODEL.md §4)
 
-- **Keep:** `roaster`, `name`, `roastLevel`, `roastLevelEvidence`, `roastDate`, `bestBeforeDate`, `intendedUse`, `process`, `isDecaf`, `isBlend`, `components`, `tastingNotes`, `netWeightG`, `origin`/`region`/`variety` (similarity only), `altitudeM` + `altitudeRangeM` (low weight).
-- **Add:** `species` / `robustaPct` (often printed on Italian-style blends); `roastDegreeNumeric` (some roasters print an Agtron/colour value: a more precise roast measure when present); `decafMethod` (optional, low priority).
-- **Drop / don't add:** bean screen size (rarely printed, no evidence).
-- **Not on the label but worth asking once (user/machine settings):** beans stored frozen and ground cold (yes/no), basket size, typical dose. These shift the whole curve and are known confounders.
+Unchanged from the first pass: keep `roaster`, `name`, `roastLevel`, `roastDate`, `process`, `isDecaf`, `isBlend`, `components`, `tastingNotes`, `origin`/`region`/`variety` (similarity), `altitudeM` (low weight).
+Add `robustaPct`, `roastDegreeNumeric` (Agtron/Colorette when printed: Uman and Smrke both report roast colour numerically, so roasters that print it give a much better roast measure), and optional `decafMethod`.
+Per-machine settings to ask once: **inner burr setting** (and log changes as re-zero events), basket size, typical dose, frozen storage yes/no.
 
 ### 6.5 What only the feedback loop can learn
 
-Machine zero offset and burr wear; the real step→time curve shape (exponent) per grinder; dose/basket/puck-prep habits and their noise;
-the user's preferred time and taste-tag reliability; the sign and size of freshness drift for this user's storage; the true size of the
-roast/process effects for *their* roasters; the effect of freezing or of a warm grinder. **Don't rely on** process, decaf, altitude or variety
-for more than ~0.5 step without user data, and don't treat taste tags as exact time offsets.
+The machine zero and inner-burr offset; the step→time curve (linear vs convex, where it clogs); dose and puck-prep noise; the user's preferred time and taste cluster;
+the sign and size of the fresh-bean effect for their roasters; the true size of roast and process effects; freezing and warm-grinder effects.
+**Don't rely on** process, decaf, altitude or variety for more than ~0.5 step without user data.
 
 ---
 
 ## 7. Open questions
 
-1. Is grind → time convex (log-linear/power) on real home grinders? **Test:** fit linear vs log on the owner's existing Barista Express history (legacy `beanz.v1` export). This is the cheapest high-value check.
-2. How big is the roast-level effect in steps? No published number. Learn it from user bags; the eval should show how fast the ridge recovers it.
-3. Fresh-bean direction (slow vs fast/erratic). Conflicting sources.
-4. Process and decaf directions. Practitioner sources contradict each other and MODEL.md.
-5. Exact Cameron 2020 numbers (peak setting, dose recipe) and the fines percentages in Smrke 2024: these need the full texts (blocked this session).
+1. **Linear vs log on a Barista Express.** Lab data now shows both shapes depending on range. Test on the owner's legacy `beanz.v1` history; this is still the cheapest high-value check. (No owner data is in the repo.)
+2. **Roast effect in steps:** practitioner data shows big particle-size differences, but there's no setting-level study.
+3. **Fresh-bean sign on espresso flow:** no controlled study found in two searches.
+4. **Barista Express microns per step / inner-to-outer ratio:** not published. The only way to get it is measurement (sieve or laser diffraction) or user data.
+5. Process and decaf directions (unchanged).
 
-## 8. Full texts to read when network access allows
+## 8. Sources: full-text status
 
-Cameron et al. 2020 *Matter* ([uoregon PDF](https://pages.uoregon.edu/chendon/publications/2020/74.%20Matter,%20Espresso%20extraction.pdf), [OSTI](https://www.osti.gov/pages/servlets/purl/1973594)) ·
-Smrke et al. 2024 ([PMC10920694](https://pmc.ncbi.nlm.nih.gov/articles/PMC10920694)) · Uman et al. 2016 ([PMC4834475](https://pmc.ncbi.nlm.nih.gov/articles/PMC4834475)) ·
-Schmieder et al. 2023 ([PMC10418593](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC10418593/)) · Guinard et al. 2023 (DOI 10.1111/1750-3841.16531) ·
-Pignatone et al. 2026 ([MDPI](https://www.mdpi.com/2076-3417/16/10/4886)) · poroelastic espresso ([arXiv 2512.21528](https://arxiv.org/abs/2512.21528)).
+| Source | Status |
+|---|---|
+| Cameron et al. 2020 *Matter* 2:631 | ✔ read ([uoregon PDF](https://pages.uoregon.edu/chendon/publications/2020/74.%20Matter,%20Espresso%20extraction.pdf)); the Supplemental Information was not read |
+| Smrke, Eiermann & Yeretzian 2024 *Sci. Rep.* 14:5612 | ✔ read ([uoregon mirror](https://pages.uoregon.edu/chendon/coffee_literature/coffee_lit_rev/2024_ep1_fines_nicole_battefeld-montgomery.pdf)); the Supplementary flow profiles were not read |
+| Uman et al. 2016 *Sci. Rep.* 6:24483 | ✔ read ([uoregon PDF](https://pages.uoregon.edu/chendon/publications/2016/26.%20Sci.%20Rep.,%20Grinding.pdf)) |
+| Guinard et al. 2023 *J. Food Sci.* 88:2168 | ✔ read ([uoregon mirror](https://pages.uoregon.edu/chendon/coffee_literature/coffee_lit_rev/2024_ep14_brew_control_chart_lance_hedrick.pdf)) |
+| Smrke et al. 2018 *J. Agric. Food Chem.* 66:5293 (new) | ✔ read ([uoregon mirror](https://pages.uoregon.edu/chendon/coffee_literature/old_literature/2018%20J.%20Agric.%20Food%20Chem.,%20Offgassing%20roasted%20coffee.pdf)) |
+| Schmieder 2023 (PMC10418593) | ✗ PMC serves reCAPTCHA; MDPI blocked |
+| Poroelastic espresso (arXiv 2512.21528 / Phys. Fluids 2026) | ✗ arXiv blocked |
+| Lee, Smith & Arshad 2023 (arXiv 2206.12373) | ✗ arXiv blocked |
+| Corrochano 2015 | ✗ Birmingham repository blocked |
+| Pignatone 2026 *Appl. Sci.* 16:4886 | ✗ MDPI and flore.unifi.it blocked |
+| Barista Express manual / Breville / home-barista / Seattle Coffee Gear | ✗ blocked; search excerpts only |
