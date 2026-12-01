@@ -1,0 +1,16 @@
+{
+  "name": "@beanz/model",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Grind-setting prediction model for Beanz (pure TypeScript, no runtime dependencies)",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "types": "./src/index.ts",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "eval": "tsx src/eval/run.ts"
+  }
+}
