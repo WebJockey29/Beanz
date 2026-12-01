@@ -1,6 +1,7 @@
 import { Outlet, Route, Routes, useLocation } from 'react-router';
 import { useEffect, useRef } from 'react';
 import { TabBar } from './components/TabBar';
+import { DataProvider } from './data/store';
 import { SyncProvider } from './lib/sync';
 import { ToastProvider } from './lib/toast';
 import { BeanNewScreen } from './screens/BeanNewScreen';
@@ -36,6 +37,7 @@ function Shell() {
 
 export function App() {
   return (
+    <DataProvider>
     <SyncProvider>
       <ToastProvider>
         <Routes>
@@ -54,5 +56,6 @@ export function App() {
         </Routes>
       </ToastProvider>
     </SyncProvider>
+    </DataProvider>
   );
 }

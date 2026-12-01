@@ -1,5 +1,5 @@
 import { useId, useState, type FormEvent } from 'react';
-import type { FeedbackTag, Machine, ShotCreate } from '@beanz/shared';
+import type { FeedbackTag, Machine, ShotFields } from '@beanz/shared';
 import { formatSetting } from '../lib/format';
 import { FeedbackChips } from './FeedbackChips';
 import { Field } from './Field';
@@ -10,7 +10,8 @@ type Props = {
   bagId: string;
   recommended: number;
   expectedTime: number;
-  onSave: (shot: ShotCreate) => void;
+  /** The shot as entered, plus the prediction that was shown (predictedSetting/Time). */
+  onSave: (shot: ShotFields) => void | Promise<void>;
 };
 
 const parse = (s: string) => (s.trim() === '' ? null : Number(s.replace(',', '.')));
@@ -31,13 +32,15 @@ export function ShotLogForm({ machine, bagId, recommended, expectedTime, onSave 
   const [noteOpen, setNoteOpen] = useState(false);
   const [note, setNote] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
 
   const clamp = (v: number) => Math.min(machine.scaleMax, Math.max(machine.scaleMin, Number(v.toFixed(3))));
   const nudge = (dir: -1 | 1) => setGrind((g) => clamp(g + dir * machine.step));
   const targetYield = Math.round(machine.defaultDose * machine.defaultRatio);
 
-  function submit(e: FormEvent) {
+  async function submit(e: FormEvent) {
     e.preventDefault();
+    if (saving) return;
     const next: Record<string, string> = {};
     const d = parse(dose);
     const t = parse(time);
@@ -47,7 +50,9 @@ export function ShotLogForm({ machine, bagId, recommended, expectedTime, onSave 
     if (y != null && !(y > 0 && y <= 200)) next.yield = 'Enter a yield up to 200 g';
     setErrors(next);
     if (Object.keys(next).length) return;
-    onSave({
+    setSaving(true);
+    try {
+      await onSave({
       bagId,
       machineId: machine.id,
       grindSetting: grind,
@@ -60,7 +65,10 @@ export function ShotLogForm({ machine, bagId, recommended, expectedTime, onSave 
       predictedSetting: recommended,
       predictedTime: expectedTime,
       pulledAt: new Date().toISOString(),
-    });
+      });
+    } finally {
+      setSaving(false);
+    }
     setTime('');
     setYieldG('');
     setTags([]);

@@ -140,18 +140,25 @@ Labels are sentence case (no all-caps eyebrows). Body line-height 1.5, headings 
 
 ## 5. Flows (screen-by-screen)
 
-Phase 0 demo switches (for review and e2e; removed when real data lands):
-`?state=loading|empty|error` on Brew, Beans, Machines, History; `?offline=1` and
-`?sync=pending|syncing|error` anywhere; `?stage=capture|uploading|review|error` on `/beans/scan`.
+Data is real since Phase 1 round 2 (IndexedDB + sync, `apps/web/src/data/`). Review/e2e switches
+that remain: `?state=loading|empty|error` on Brew, Beans, Machines, History (override the real
+state); `?offline=1` and `?sync=pending|syncing|error` anywhere; `?stage=capture|uploading|review|error`
+on `/beans/scan` (scan is simulated until Phase 3; its confirm saves through the real path).
+**`?seed=demo`** fills an *empty* device with the Phase 0 fixtures (Barista Express + Niche Zero,
+3 beans, 2 bags, 8 shots, fixed ids from `src/mock/data.ts`) straight into the stores, not the
+outbox, and turns network sync off for that device, so fixture ids never reach the server.
 
 ### 5.1 First run (`/welcome`)
 
-1. **Which grinder do you use?** Radio list of presets (Barista Express, Barista Pro, Niche Zero,
-   DF64, Encore ESP), each showing its scale ("1–16, 1 per click"), plus "Something else" which
-   reveals finest/coarsest fields. Sticky **Continue**. A step indicator (3 segments) and **Skip**.
+0. Brew redirects to `/welcome` when the device has no machine (and onboarding wasn't skipped).
+1. **Which grinder do you use?** Presets come from `MACHINE_PRESETS` in `@beanz/shared` (today only
+   the Sage Barista Express, preselected: one tap on Continue), plus "Something else" with
+   finest/coarsest fields. **Continue creates the Machine** (`machineFromPreset`) and makes it active.
 2. **Now, your beans.** **Scan a bag** (primary) · Enter details by hand · "No bag handy, show a
    medium-roast guess". The camera is requested only when the person taps Scan.
-3. **Start at N.** The first guess on their own scale (GrindScale with range) and **Start brewing**.
+3. **Start at N.** The real `predict()` first guess (no bean = medium-roast prior) with its 80 % range.
+Manual entry / scan confirm save a Bean **and open a Bag on the active machine**, which becomes the
+bag being brewed. Skip sets `onboardingSkipped`, so Brew shows its empty state instead of redirecting.
 
 States: no network needed (presets are bundled). If the person picks Scan while offline, the scan
 screen's offline notice takes over (5.2). Back returns a step; Skip lands on Brew's empty state.
@@ -238,8 +245,26 @@ States: loading, empty per machine ("No shots on the Niche Zero yet" → Go to B
   manual entry. Predictions run offline via `packages/model`.
 - **App updates** use prompt-to-reload ("A new version of Beanz is ready. Reload"), and first
   install says "Beanz now works offline."
-- Sync rejections (Phase 2, `rejected[]` from `/api/sync`) surface as the error badge plus an
-  inline flag on the affected record, never a modal.
+- Sync rejections that aren't retryable (and children whose parent never synced) are "flagged":
+  error badge plus a dismissible notice on Brew (`sync-flagged`, `sync-flagged-dismiss`), never a modal.
+- **Engine** (`src/data/sync-engine.ts`) implements CONTRACTS §4 exactly: outbox of ids + versions,
+  parents-first ≤500 batches, version-guarded settle, pulled records skipped while the outbox holds
+  the id, cursor saved in the same transaction, loop on hasMore/progress, Web Locks + in-tab
+  coalescing, halve on 413, backoff on network/5xx. Runs on start, `online`, visibility, ~1 s after
+  writes and every 60 s. Badge phase: offline > flagged/error > syncing > *N to sync* > Saved.
+
+### Brew data flow (Phase 1)
+
+Recommendation = `predict(machine, shotsOfThisBag, pastBagsOnMachine, bean, { asOf: now })` from
+`@beanz/model`, recomputed from the local snapshot on every change (so it updates instantly after a
+shot, offline too). The card shows setting, 80 % range, confidence word + "about N s expected ·
+P % confident" (`rec-expected-time`) and the reasons; the top reason now sits above the scale so a
+jump ("Last shot ran 9 s fast") is explained without scrolling. A saved shot stores grind, dose,
+time, yield, tags, rating, note, inner-burr position (`secondarySetting`) and the prediction shown
+(`predictedSetting`/`predictedTime`); `learnedParams` on the machine is refreshed. Undo deletes the
+shot locally (tombstone). With no bag yet, the first saved shot creates an "Unlabelled beans" bag
+(context bar `brew-add-beans`). Beans list: tapping a bean brews it on the active machine (reuses
+its open bag or opens one). History error = |t36 of the shot − predictedTime|.
 
 ## 7. Accessibility
 
@@ -281,9 +306,9 @@ Open (Phase 1+): see §10.
 
 ## 10. Gaps & next steps
 
-- Phase 1: replace `mock/data.ts` with IndexedDB repositories + the sync queue; real
-  `navigator.onLine` + queue counts in `SyncProvider`; first-run redirect; machine CRUD for real;
-  prediction from `packages/model`.
+- Phase 1 done (round 2): IndexedDB + sync engine, first-run redirect, machine CRUD, real
+  predictions, History from real shots. Left: bean edit/rename, finish a bag, edit a shot,
+  per-record flags (today a single notice), cross-tab snapshot refresh (BroadcastChannel).
 - Phase 3: wire `api.scan` with the downscaled blob and real upload progress (XHR/fetch streams);
   map 413/415/502 to the scan error view; optional live `getUserMedia` viewfinder.
 - Bean detail / bag management screen (open, finish a bag) and shot edit/delete.

@@ -55,7 +55,7 @@ export function MachineForm({ initial, submitLabel, onSubmit, footer }: Props) {
       step: nStep,
       stepped: stepped === 'stepped',
       secondaryAdjustment: hasSecondary
-        ? { name: secName, min: num(secMin), max: num(secMax), step: 1, value: num(secValue) }
+        ? { name: secName, min: num(secMin), max: num(secMax), step: sec.step, value: num(secValue) }
         : null,
       defaultDose: num(dose),
       defaultRatio: num(ratio),

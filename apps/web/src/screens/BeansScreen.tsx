@@ -4,12 +4,18 @@ import { ScreenHeader } from '../components/ScreenHeader';
 import { EmptyState, ErrorState, Skeleton } from '../components/States';
 import { useViewState } from '../lib/demo';
 import { ROAST_LABEL, roastAge } from '../lib/format';
-import { bags, beans, currentBagId, shots } from '../mock/data';
+import { useActions, useBrewContext } from '../data/store';
+import { useToast } from '../lib/toast';
 
 export function BeansScreen() {
-  const view = useViewState();
+  const forced = useViewState();
   const navigate = useNavigate();
-  const currentBeanId = bags.find((b) => b.id === currentBagId)?.beanId;
+  const toast = useToast();
+  const actions = useActions();
+  const { data, machine, bean: current } = useBrewContext();
+  const { beans, bags, shots } = data;
+  const currentBeanId = current?.id;
+  const view = forced !== 'ready' ? forced : !data.ready ? 'loading' : data.error ? 'error' : beans.length === 0 ? 'empty' : 'ready';
 
   return (
     <>
@@ -41,7 +47,20 @@ export function BeansScreen() {
               const isCurrent = b.id === currentBeanId;
               return (
                 <li key={b.id}>
-                  <Link to="/" className="list__row" data-testid={`bean-row-${b.id}`} aria-current={isCurrent ? 'true' : undefined}>
+                  <Link
+                    to="/"
+                    className="list__row"
+                    data-testid={`bean-row-${b.id}`}
+                    aria-current={isCurrent ? 'true' : undefined}
+                    onClick={(e) => {
+                      if (!machine || isCurrent) return;
+                      e.preventDefault();
+                      void actions.brewBean(b.id).then(() => {
+                        toast.show({ message: `Brewing ${b.name} on the ${machine.name}` });
+                        navigate('/');
+                      });
+                    }}
+                  >
                     <span className="list__main">
                       <span className="list__title">
                         {b.name}
@@ -49,7 +68,7 @@ export function BeansScreen() {
                       </span>
                       <span className="list__sub">{[b.roaster, b.origin].filter(Boolean).join(', ')}</span>
                       <span className="list__sub">
-                        {[b.roastLevel ? `${ROAST_LABEL[b.roastLevel]} roast` : null, roastAge(b.roastDate, new Date('2026-12-01')), `${count} shot${count === 1 ? '' : 's'}`]
+                        {[b.roastLevel ? `${ROAST_LABEL[b.roastLevel]} roast` : null, roastAge(b.roastDate), `${count} shot${count === 1 ? '' : 's'}`]
                           .filter(Boolean)
                           .join(', ')}
                       </span>

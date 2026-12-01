@@ -1,11 +1,13 @@
 import * as RadioGroup from '@radix-ui/react-radio-group';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
+import { MACHINE_PRESETS, machineFromPreset, type Machine } from '@beanz/shared';
 import { Field } from '../components/Field';
 import { GrindScale } from '../components/GrindScale';
 import { Icon } from '../components/Icon';
-import { formatSetting, scaleSummary } from '../lib/format';
-import { MACHINE_PRESETS } from '../mock/data';
+import { recommend } from '../data/brew';
+import { useActions, useData } from '../data/store';
+import { confidenceWords, formatSetting, scaleSummary } from '../lib/format';
 
 const STEPS = ['Grinder', 'Beans', 'Grind'] as const;
 
@@ -15,15 +17,47 @@ const STEPS = ['Grinder', 'Beans', 'Grind'] as const;
  */
 export function OnboardingScreen() {
   const navigate = useNavigate();
+  const data = useData();
+  const actions = useActions();
   const [step, setStep] = useState(0);
-  const [preset, setPreset] = useState(MACHINE_PRESETS[0]!.key);
+  const [preset, setPreset] = useState(MACHINE_PRESETS[0]!.id);
   const [customMin, setCustomMin] = useState('1');
   const [customMax, setCustomMax] = useState('30');
-  const chosen = MACHINE_PRESETS.find((p) => p.key === preset);
-  const scale = chosen
-    ? { min: chosen.fields.scaleMin, max: chosen.fields.scaleMax, step: chosen.fields.step ?? 1 }
-    : { min: Number(customMin) || 0, max: Number(customMax) || 30, step: 1 };
-  const start = Math.round(scale.min + (scale.max - scale.min) * 0.3);
+  const [customError, setCustomError] = useState<string | null>(null);
+  const [created, setCreated] = useState<Machine | null>(null);
+  const [createdFrom, setCreatedFrom] = useState('');
+  const chosen = MACHINE_PRESETS.find((p) => p.id === preset);
+  const machine = created ?? data.machines.find((m) => m.id === data.meta.activeMachineId) ?? null;
+  // Step 3 shows the real model's first guess (no beans yet = medium-roast prior).
+  const guess = useMemo(() => (machine ? recommend(machine, data, null, null) : null), [machine, data]);
+
+  async function createMachine() {
+    // Back then Continue again with the same choice must not add a second machine.
+    if (created && createdFrom === `${preset}:${customMin}:${customMax}`) return setStep(1);
+    if (created) {
+      await actions.removeMachine(created.id);
+      setCreated(null);
+    }
+    setCreatedFrom(`${preset}:${customMin}:${customMax}`);
+    if (preset === 'custom') {
+      const min = Number(customMin.replace(',', '.'));
+      const max = Number(customMax.replace(',', '.'));
+      if (!Number.isFinite(min) || !Number.isFinite(max) || customMin.trim() === '' || customMax.trim() === '' || min >= max) {
+        setCustomError('Coarsest must be higher than finest');
+        return;
+      }
+      setCustomError(null);
+      setCreated(await actions.addMachine({ name: 'My grinder', scaleMin: min, scaleMax: max }, { activate: true }));
+    } else if (chosen) {
+      setCreated(await actions.addMachine(machineFromPreset(chosen), { activate: true }));
+    }
+    setStep(1);
+  }
+
+  async function skip() {
+    await actions.skipOnboarding();
+    navigate('/');
+  }
 
   return (
     <div className="onboarding">
@@ -42,9 +76,9 @@ export function OnboardingScreen() {
             </li>
           ))}
         </ol>
-        <Link to="/" className="link-button" data-testid="onboarding-skip">
+        <button type="button" className="link-button" data-testid="onboarding-skip" onClick={() => void skip()}>
           Skip
-        </Link>
+        </button>
       </div>
 
       {step === 0 && (
@@ -55,11 +89,12 @@ export function OnboardingScreen() {
           <p className="onboarding__lead">Beanz suggests settings on your grinder's own numbers, so pick the one on your counter.</p>
           <RadioGroup.Root className="option-list" value={preset} onValueChange={setPreset} aria-labelledby="ob-title">
             {MACHINE_PRESETS.map((p) => (
-              <RadioGroup.Item key={p.key} value={p.key} className="option" data-testid={`onboarding-preset-${p.key}`}>
+              <RadioGroup.Item key={p.id} value={p.id} className="option" data-testid={`onboarding-preset-${p.id}`}>
                 <span className="option__text">
                   <span className="option__title">{p.label}</span>
                   <span className="option__sub">
-                    {scaleSummary({ scaleMin: p.fields.scaleMin, scaleMax: p.fields.scaleMax, step: p.fields.step ?? 1, stepped: p.fields.stepped ?? true })}
+                    Dial {scaleSummary(p.machine)}
+                    {p.machine.secondaryAdjustment ? `, ${p.machine.secondaryAdjustment.name.toLowerCase()} ${p.machine.secondaryAdjustment.min}–${p.machine.secondaryAdjustment.max}` : ''}
                   </span>
                 </span>
                 <span className="option__radio" aria-hidden="true" />
@@ -76,12 +111,12 @@ export function OnboardingScreen() {
           {preset === 'custom' && (
             <div className="grid-2">
               <Field label="Finest" inputMode="decimal" value={customMin} onChange={(e) => setCustomMin(e.target.value)} data-testid="onboarding-custom-min" />
-              <Field label="Coarsest" inputMode="decimal" value={customMax} onChange={(e) => setCustomMax(e.target.value)} data-testid="onboarding-custom-max" />
+              <Field label="Coarsest" inputMode="decimal" value={customMax} onChange={(e) => setCustomMax(e.target.value)} error={customError} data-testid="onboarding-custom-max" />
             </div>
           )}
           <p className="field__hint">You can fine-tune dose, ratio and a second burr later in Machines.</p>
           <div className="action-bar">
-            <button type="button" className="button button--primary button--block" data-testid="onboarding-next" onClick={() => setStep(1)}>
+            <button type="button" className="button button--primary button--block" data-testid="onboarding-next" onClick={() => void createMachine()}>
               Continue
             </button>
           </div>
@@ -109,13 +144,15 @@ export function OnboardingScreen() {
         </section>
       )}
 
-      {step === 2 && (
+      {step === 2 && machine && guess && (
         <section className="onboarding__body" aria-labelledby="ob-title">
-          <h1 id="ob-title" className="onboarding__title">
-            Start at {formatSetting(start, scale.step)}
+          <h1 id="ob-title" className="onboarding__title" data-testid="onboarding-guess">
+            Start at {formatSetting(guess.setting, machine.step)}
           </h1>
-          <p className="onboarding__lead">A first guess for a medium roast on your {chosen?.fields.name ?? 'grinder'}. Pull a shot, log it, and the next suggestion will be closer.</p>
-          <GrindScale min={scale.min} max={scale.max} step={scale.step} value={start} range={[Math.max(scale.min, start - 2), Math.min(scale.max, start + 2)]} />
+          <p className="onboarding__lead">
+            {confidenceWords(guess.confidence)} for a medium roast on your {machine.name}. Pull a shot, log it, and the next suggestion will be closer.
+          </p>
+          <GrindScale min={machine.scaleMin} max={machine.scaleMax} step={machine.step} value={guess.setting} range={guess.range} />
           <div className="action-bar">
             <button type="button" className="button button--primary button--block" data-testid="onboarding-finish" onClick={() => navigate('/')}>
               Start brewing

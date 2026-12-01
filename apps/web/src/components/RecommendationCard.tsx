@@ -35,8 +35,36 @@ export function RecommendationCard({ machine, prediction }: Props) {
           <span>
             likely {s(lo)}–{s(hi)} on your {machine.name}
           </span>
+          <span data-testid="rec-expected-time">
+            about {Math.round(prediction.expectedTime)} s expected · {Math.round(prediction.confidence * 100)}% confident
+          </span>
         </p>
       </div>
+
+      {why && (
+        <div className="rec__why">
+          <p>{why}</p>
+          {more.length > 0 && (
+            <>
+              <button
+                type="button"
+                className="link-button"
+                aria-expanded={open}
+                aria-controls={reasonsId}
+                data-testid="rec-why-toggle"
+                onClick={() => setOpen((o) => !o)}
+              >
+                {open ? 'Hide reasons' : `${more.length} more reason${more.length === 1 ? '' : 's'}`}
+              </button>
+              <ul id={reasonsId} hidden={!open}>
+                {more.map((r) => (
+                  <li key={r}>{r}</li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+      )}
 
       <GrindScale min={machine.scaleMin} max={machine.scaleMax} step={machine.step} value={prediction.setting} range={prediction.range} />
 
@@ -63,30 +91,6 @@ export function RecommendationCard({ machine, prediction }: Props) {
         </div>
       </dl>
 
-      {why && (
-        <div className="rec__why">
-          <p>{why}</p>
-          {more.length > 0 && (
-            <>
-              <button
-                type="button"
-                className="link-button"
-                aria-expanded={open}
-                aria-controls={reasonsId}
-                data-testid="rec-why-toggle"
-                onClick={() => setOpen((o) => !o)}
-              >
-                {open ? 'Hide reasons' : `${more.length} more reason${more.length === 1 ? '' : 's'}`}
-              </button>
-              <ul id={reasonsId} hidden={!open}>
-                {more.map((r) => (
-                  <li key={r}>{r}</li>
-                ))}
-              </ul>
-            </>
-          )}
-        </div>
-      )}
     </section>
   );
 }

@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { Icon } from '../components/Icon';
 import { ScreenHeader } from '../components/ScreenHeader';
@@ -6,13 +5,17 @@ import { EmptyState, ErrorState, Skeleton } from '../components/States';
 import { useViewState } from '../lib/demo';
 import { scaleSummary } from '../lib/format';
 import { useToast } from '../lib/toast';
-import { activeMachineId, machines } from '../mock/data';
+import { useActions, useBrewContext } from '../data/store';
 
 export function MachinesScreen() {
-  const view = useViewState();
+  const forced = useViewState();
   const navigate = useNavigate();
   const toast = useToast();
-  const [active, setActive] = useState<string>(activeMachineId);
+  const actions = useActions();
+  const { data, machine: activeMachine } = useBrewContext();
+  const machines = data.machines;
+  const active = activeMachine?.id ?? null;
+  const view = forced !== 'ready' ? forced : !data.ready ? 'loading' : data.error ? 'error' : machines.length === 0 ? 'empty' : 'ready';
 
   return (
     <>
@@ -60,8 +63,7 @@ export function MachinesScreen() {
                     className="button button--secondary button--sm"
                     data-testid={`machine-activate-${m.id}`}
                     onClick={() => {
-                      setActive(m.id);
-                      toast.show({ message: `Now brewing on ${m.name}` });
+                      void actions.activateMachine(m.id).then(() => toast.show({ message: `Now brewing on ${m.name}` }));
                     }}
                   >
                     Use this machine

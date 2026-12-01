@@ -392,6 +392,7 @@
 
 .rec__why {
   margin-top: var(--space-4);
+  margin-bottom: var(--space-4);
 }
 
 .rec__why ul {

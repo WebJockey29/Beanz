@@ -10,7 +10,7 @@ type Props = {
   confidence?: FieldConfidence | null;
   source: 'scan' | 'manual';
   submitLabel: string;
-  onSubmit: (bean: BeanCreate) => void;
+  onSubmit: (bean: BeanCreate) => void | Promise<void>;
   secondary?: ReactNode;
 };
 

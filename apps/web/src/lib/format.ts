@@ -46,9 +46,10 @@ export function applyTagToggle(next: FeedbackTag[], prev: FeedbackTag[]): Feedba
 }
 
 /** Number with no trailing zeros, using the machine's step precision. */
-export function formatSetting(value: number, step = 1): string {
-  const decimals = step >= 1 ? 0 : Math.min(2, String(step).split('.')[1]?.length ?? 1);
-  return Number(value.toFixed(decimals)).toString();
+export function formatSetting(value: number, _step = 1): string {
+  // Up to 2 decimals, trailing zeros dropped. Stepless grinders are suggested to half a marking
+  // (MODEL.md §3.2), e.g. 13.25 on a 0.5 scale, so those digits must not be rounded away.
+  return Number(value.toFixed(2)).toString();
 }
 
 export function scaleSummary(m: Pick<Machine, 'scaleMin' | 'scaleMax' | 'step' | 'stepped'>): string {
@@ -68,8 +69,9 @@ export function roastAge(isoDate: string | null, now = new Date()): string | nul
 }
 
 export function confidenceWords(c: number): string {
-  if (c >= 0.8) return 'Dialled in';
-  if (c >= 0.5) return 'Good starting point';
+  // Model v1.1 confidence = P(next shot lands in the window): ~0.3 for a new bag, ~0.7 dialled in.
+  if (c >= 0.65) return 'Dialled in';
+  if (c >= 0.4) return 'Good starting point';
   return 'First guess';
 }
 

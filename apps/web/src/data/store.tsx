@@ -1,0 +1,254 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createApiClient, type Bag, type Bean, type BeanCreate, type Machine, type MachineFields, type Shot } from '@beanz/shared';
+import { relearn } from './brew';
+import { getMeta, openBeanzDb, setMeta, type Db, type FlaggedRejection, type MetaValues } from './db';
+import { createBean, createMachine, createShot, deleteRecord, openBag, updateMachine, type ShotInputFields } from './repo';
+import { seedDemo } from './seed';
+import { SyncEngine, SyncScheduler, type SchedulerState } from './sync-engine';
+
+/**
+ * App-wide data: an in-memory snapshot of the IndexedDB store (live records only), reloaded
+ * after every local write and every sync round, plus the actions screens call. Screens never
+ * talk to the API; the scheduler drains the outbox in the background.
+ */
+export type Snapshot = {
+  ready: boolean;
+  error: string | null;
+  machines: Machine[];
+  beans: Bean[];
+  bags: Bag[];
+  shots: Shot[];
+  pending: number;
+  meta: Pick<MetaValues, 'activeMachineId' | 'currentBags' | 'onboardingSkipped' | 'demo' | 'flagged'>;
+};
+
+const EMPTY: Snapshot = {
+  ready: false,
+  error: null,
+  machines: [],
+  beans: [],
+  bags: [],
+  shots: [],
+  pending: 0,
+  meta: { activeMachineId: null, currentBags: {}, onboardingSkipped: false, demo: false, flagged: [] },
+};
+
+const live = <T extends { deletedAt: string | null }>(xs: T[]) => xs.filter((x) => !x.deletedAt);
+const byCreated = <T extends { createdAt: string }>(a: T, b: T) => a.createdAt.localeCompare(b.createdAt);
+
+async function load(db: Db): Promise<Omit<Snapshot, 'ready' | 'error'>> {
+  const [machines, beans, bags, shots, pending, activeMachineId, currentBags, onboardingSkipped, demo, flagged] = await Promise.all([
+    db.getAll('machines'),
+    db.getAll('beans'),
+    db.getAll('bags'),
+    db.getAll('shots'),
+    db.count('outbox'),
+    getMeta(db, 'activeMachineId'),
+    getMeta(db, 'currentBags'),
+    getMeta(db, 'onboardingSkipped'),
+    getMeta(db, 'demo'),
+    getMeta(db, 'flagged'),
+  ]);
+  return {
+    machines: live(machines).sort(byCreated),
+    beans: live(beans).sort(byCreated).reverse(),
+    bags: live(bags).sort(byCreated),
+    shots: live(shots).sort((a, b) => a.pulledAt.localeCompare(b.pulledAt)),
+    pending,
+    meta: { activeMachineId, currentBags, onboardingSkipped, demo, flagged },
+  };
+}
+
+export type MachineDraftFields = Partial<MachineFields> & Pick<MachineFields, 'name' | 'scaleMin' | 'scaleMax'>;
+
+export type DataActions = {
+  addMachine: (fields: MachineDraftFields, opts?: { activate?: boolean }) => Promise<Machine>;
+  saveMachine: (id: string, fields: Partial<MachineFields>) => Promise<Machine>;
+  removeMachine: (id: string) => Promise<void>;
+  activateMachine: (id: string) => Promise<void>;
+  /** Save a bean and open a bag of it on the active machine (it becomes the one being brewed). */
+  addBean: (fields: BeanCreate) => Promise<{ bean: Bean; bag: Bag }>;
+  /** Brew this bean on the active machine: reuse its open bag there, or open one. */
+  brewBean: (beanId: string) => Promise<Bag>;
+  logShot: (fields: ShotInputFields) => Promise<Shot>;
+  removeShot: (id: string) => Promise<void>;
+  skipOnboarding: () => Promise<void>;
+  dismissFlagged: () => Promise<void>;
+  syncNow: () => Promise<void>;
+};
+
+type Ctx = { data: Snapshot; actions: DataActions; sync: SchedulerState };
+
+const DataContext = createContext<Ctx | null>(null);
+
+export const apiClient = createApiClient({ baseUrl: (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '' });
+
+export function DataProvider({ children, dbName }: { children: ReactNode; dbName?: string }) {
+  const [data, setData] = useState<Snapshot>(EMPTY);
+  const [sync, setSync] = useState<SchedulerState>({ running: false, lastError: null, lastSyncedAt: null });
+  const dbRef = useRef<Promise<Db> | null>(null);
+  const schedRef = useRef<SyncScheduler | null>(null);
+  const demoRef = useRef(false);
+
+  const reload = useCallback(async () => {
+    const db = await dbRef.current!;
+    const next = await load(db);
+    demoRef.current = next.meta.demo;
+    setData({ ...next, ready: true, error: null });
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const dbP = (dbRef.current ??= openBeanzDb(dbName));
+    let sched: SyncScheduler | null = null;
+    let unsub = () => {};
+    (async () => {
+      try {
+        const db = await dbP;
+        if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('seed') === 'demo') await seedDemo(db);
+        if (cancelled) return;
+        await reload();
+        const engine = new SyncEngine(db, apiClient, { onApplied: () => void reload() });
+        sched = new SyncScheduler(engine, { enabled: () => !demoRef.current });
+        schedRef.current = sched;
+        unsub = sched.subscribe((s) => {
+          setSync(s);
+          void reload(); // pending count changes when a run settles
+        });
+        sched.start();
+      } catch (e) {
+        if (!cancelled) setData((d) => ({ ...d, ready: true, error: e instanceof Error ? e.message : 'Storage unavailable' }));
+      }
+    })();
+    return () => {
+      cancelled = true;
+      unsub();
+      sched?.stop();
+    };
+  }, [dbName, reload]);
+
+  const actions = useMemo<DataActions>(() => {
+    const db = () => dbRef.current!;
+    const after = async () => {
+      await reload();
+      schedRef.current?.soon();
+    };
+    const currentBagFor = async (d: Db, machineId: string, beanId: string) => {
+      const bags = (await d.getAll('bags')).filter((b) => !b.deletedAt && b.beanId === beanId && b.machineId === machineId && !b.finishedAt);
+      bags.sort(byCreated);
+      return bags.at(-1) ?? (await openBag(d, beanId, machineId));
+    };
+    const setCurrent = async (d: Db, machineId: string, bagId: string) => {
+      const map = await getMeta(d, 'currentBags');
+      await setMeta(d, 'currentBags', { ...map, [machineId]: bagId });
+    };
+    return {
+      async addMachine(fields, opts) {
+        const d = await db();
+        const m = await createMachine(d, fields, crypto.randomUUID());
+        if (opts?.activate || !(await getMeta(d, 'activeMachineId'))) await setMeta(d, 'activeMachineId', m.id);
+        await after();
+        return m;
+      },
+      async saveMachine(id, fields) {
+        const m = await updateMachine(await db(), id, fields);
+        await after();
+        return m;
+      },
+      async removeMachine(id) {
+        const d = await db();
+        await deleteRecord(d, 'machines', id);
+        if ((await getMeta(d, 'activeMachineId')) === id) {
+          const next = (await d.getAll('machines')).filter((m) => !m.deletedAt).sort(byCreated)[0];
+          await setMeta(d, 'activeMachineId', next?.id ?? null);
+        }
+        await after();
+      },
+      async activateMachine(id) {
+        await setMeta(await db(), 'activeMachineId', id);
+        await reload();
+      },
+      async addBean(fields) {
+        const d = await db();
+        const bean = await createBean(d, fields);
+        const machineId = await getMeta(d, 'activeMachineId');
+        const bag = await openBag(d, bean.id, machineId);
+        if (machineId) await setCurrent(d, machineId, bag.id);
+        await after();
+        return { bean, bag };
+      },
+      async brewBean(beanId) {
+        const d = await db();
+        const machineId = await getMeta(d, 'activeMachineId');
+        if (!machineId) throw new Error('No machine');
+        const bag = await currentBagFor(d, machineId, beanId);
+        await setCurrent(d, machineId, bag.id);
+        await after();
+        return bag;
+      },
+      async logShot(fields) {
+        const d = await db();
+        const shot = await createShot(d, fields);
+        // Refresh the machine's learned params cache (MODEL.md §3.6) so other devices start from it.
+        try {
+          const machine = await d.get('machines', fields.machineId);
+          if (machine && !machine.deletedAt) {
+            const all = { bags: await d.getAll('bags'), beans: await d.getAll('beans'), shots: await d.getAll('shots') };
+            await updateMachine(d, machine.id, { learnedParams: relearn(machine, all) });
+          }
+        } catch {
+          // A learning failure must never lose the shot; predict() recomputes from shots anyway.
+        }
+        await after();
+        return shot;
+      },
+      async removeShot(id) {
+        await deleteRecord(await db(), 'shots', id);
+        await after();
+      },
+      async skipOnboarding() {
+        await setMeta(await db(), 'onboardingSkipped', true);
+        await reload();
+      },
+      async dismissFlagged() {
+        await setMeta(await db(), 'flagged', [] as FlaggedRejection[]);
+        await reload();
+      },
+      async syncNow() {
+        await schedRef.current?.now();
+      },
+    };
+  }, [reload]);
+
+  const value = useMemo(() => ({ data, actions, sync }), [data, actions, sync]);
+  return <DataContext.Provider value={value}>{children}</DataContext.Provider>;
+}
+
+function useCtx() {
+  const c = useContext(DataContext);
+  if (!c) throw new Error('useData must be used inside <DataProvider>');
+  return c;
+}
+
+export const useData = () => useCtx().data;
+export const useActions = () => useCtx().actions;
+export const useSyncState = () => useCtx().sync;
+/** For components rendered both inside and outside the provider (e.g. tests). */
+export const useOptionalData = () => useContext(DataContext);
+
+/** The machine being brewed on, its current bag and that bag's bean. */
+export function useBrewContext() {
+  const data = useData();
+  const machine = data.machines.find((m) => m.id === data.meta.activeMachineId) ?? data.machines[0] ?? null;
+  let bag: Bag | null = null;
+  if (machine) {
+    const id = data.meta.currentBags[machine.id];
+    bag =
+      data.bags.find((b) => b.id === id) ??
+      data.bags.filter((b) => b.machineId === machine.id && !b.finishedAt).at(-1) ??
+      null;
+  }
+  const bean = bag ? (data.beans.find((b) => b.id === bag!.beanId) ?? null) : null;
+  return { data, machine, bag, bean };
+}
+

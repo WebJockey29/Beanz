@@ -6,6 +6,7 @@ import { ScreenHeader } from '../components/ScreenHeader';
 import { ErrorState, Notice } from '../components/States';
 import { downscaleImage } from '../lib/image';
 import { useSync } from '../lib/sync';
+import { useActions } from '../data/store';
 import { useToast } from '../lib/toast';
 import { scanResult } from '../mock/data';
 
@@ -28,6 +29,7 @@ export function ScanScreen() {
   const { online } = useSync();
   const navigate = useNavigate();
   const toast = useToast();
+  const actions = useActions();
 
   useEffect(() => () => void (preview && URL.revokeObjectURL(preview)), [preview]);
 
@@ -133,7 +135,9 @@ export function ScanScreen() {
             confidence={scanResult.confidence}
             source="scan"
             submitLabel="Save bean"
-            onSubmit={(bean) => {
+            onSubmit={async (bean) => {
+              // Same save path as manual entry: bean + a bag on the active machine.
+              await actions.addBean(bean);
               toast.show({ message: `${bean.name} saved. Here's your starting grind.` });
               navigate('/');
             }}
