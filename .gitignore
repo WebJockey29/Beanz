@@ -1,2 +1,27 @@
 node_modules/
 .DS_Store
+
+# build output
+dist/
+build/
+*.tsbuildinfo
+
+# env (commit .env.example only)
+.env
+.env.*
+!.env.example
+
+# local databases (PGlite data dir)
+.data/
+*.pglite/
+
+# test / tooling output
+coverage/
+playwright-report/
+test-results/
+blob-report/
+playwright/.cache/
+.vitest/
+*.log
+.wrangler/
+.vercel/

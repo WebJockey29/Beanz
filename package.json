@@ -4,8 +4,27 @@
   "private": true,
   "description": "Scan a bag of beans, get the right grind for your machine",
   "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
-    "test": "node --test legacy/test/*.test.js",
+    "dev": "node scripts/dev.mjs",
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present && npm run test:legacy",
+    "test:legacy": "node --test legacy/test/*.test.js",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "db:migrate": "npm run db:migrate -w @beanz/api",
+    "db:generate": "npm run db:generate -w @beanz/api",
     "start:legacy": "npx --yes serve -l 5173 legacy"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
   }
 }

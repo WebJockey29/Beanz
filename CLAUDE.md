@@ -24,8 +24,17 @@ Specialist agents (`.claude/agents/`):
 `/brief` produces a status briefing without starting new work.
 
 ## Commands
-- `npm test`: all tests. `npm run start:legacy` serves the old app from `legacy/`.
-- Monorepo layout and scripts: see `docs/DECISIONS.md` (stack). `backend-integration` documents new scripts here.
+npm workspaces (`packages/*`, `apps/*`), TypeScript, ESM. Run from the repo root.
+- `npm install`: install everything (one root `package-lock.json`).
+- `npm run dev`: runs `npm run dev` in every workspace that has one, in parallel. API: http://localhost:8787 (PGlite in `apps/api/.data/pglite`, auto-migrated, mock vision).
+- `npm test`: Vitest in every workspace (`--if-present`) **and** the legacy tests (`npm run test:legacy`).
+- `npm run typecheck`: `tsc --noEmit` in every workspace.
+- `npm run build`: builds every workspace (API → `apps/api/dist/server.js`).
+- `npm run db:migrate`: apply migrations to `DATABASE_URL`, or to PGlite when unset (stop `npm run dev` first: PGlite is single-process).
+- `npm run db:generate`: after editing `apps/api/src/db/schema.ts`, writes a new SQL migration to `apps/api/drizzle/`.
+- `npm run start:legacy`: serves the old app from `legacy/` on port 5173.
+- Single workspace: `npm run <script> -w @beanz/api` (or `@beanz/shared`). Env vars: `.env.example` (copy to `apps/api/.env`).
+- Contracts: `docs/CONTRACTS.md`. Hosting: `docs/HOSTING.md`.
 
 ## Rules
 - Respect file ownership in the brief. Interface changes go through `docs/CONTRACTS.md` first.

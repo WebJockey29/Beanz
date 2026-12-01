@@ -86,7 +86,7 @@ Status values: `todo` · `in-progress` · `review` · `done` · `blocked`
 | Area | Owner | Others |
 |------|-------|--------|
 | `apps/web/**`, `docs/UX_DESIGN.md` | frontend-ux | read only |
-| `apps/api/**`, `packages/shared/**`, root `package.json`/`tsconfig*`/workspace config, DB schema & migrations, `.env.example`, `docs/CONTRACTS.md`, `docs/HOSTING.md` | backend-integration | read only; propose changes through the manager |
+| `apps/api/**`, `packages/shared/**`, `scripts/**`, root `package.json`/`tsconfig*`/workspace config, DB schema & migrations, `.env.example`, `docs/CONTRACTS.md`, `docs/HOSTING.md` | backend-integration | read only; propose changes through the manager |
 | `packages/model/**`, `docs/MODEL.md`, the extraction schema/prompt (`packages/model/src/extraction/`) | prediction-model | read only |
 | `e2e/**`, `playwright.config.*`, `.github/workflows/**`, `docs/TEST_REPORT.md` | e2e-tester | owners write unit tests next to their own code |
 | `docs/PROJECT_BRIEF.md`, `docs/DECISIONS.md`, `CLAUDE.md`, `.claude/**`, `legacy/**` | manager | read only |

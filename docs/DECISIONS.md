@@ -2,6 +2,13 @@
 
 Newest first. Each entry records the decision, the reasoning, and who decided.
 
+## 2026-12-01: Phase 0 backend adjustments (manager approved)
+
+- **Vitest 5.1.2** instead of 4.x, because 4.x fails to install under npm 10.9.9.
+- **`user_id` is NOT NULL.** A user is always resolved (a fixed dev user today), so accounts arrive without a data backfill.
+- **Hosting pick:** API on **Cloudflare Workers**, web on **Cloudflare Pages**, DB on **Neon** free. Render's free tier takes 30–60 s to wake up, which is unacceptable for a live scan. The Node entry stays as a fallback. A Workers entry file is a phase 2 task. Details are in `docs/HOSTING.md`.
+- `npm audit` reports 4 moderate advisories, all in drizzle-kit dev tooling only (not shipped). We'll recheck them when drizzle-kit updates.
+
 ## 2026-12-01: Owner answers to open decisions D1–D5
 
 | # | Decision | Decided by |

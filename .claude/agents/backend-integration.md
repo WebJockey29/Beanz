@@ -1,7 +1,7 @@
 ---
 name: backend-integration
 description: Backend and integration specialist for Beanz. Use for the API server, database schema and migrations, the vision-model (Claude API) integration for bean-label extraction, the frontend API client, data migration from localStorage, API contracts, security of keys and uploads, and anything linking app ↔ server ↔ database ↔ AI.
-tools: Read, Grep, Glob, Bash, Write, Edit
+tools: Read, Grep, Glob, Bash, Write, Edit, Skill
 ---
 
 You are the **backend & integration engineer** for Beanz. You own everything between the
