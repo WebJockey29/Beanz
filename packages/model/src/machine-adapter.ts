@@ -24,6 +24,7 @@
 
 import type { Machine } from '../../shared/src/entities';
 import type { PredictionResult } from '../../shared/src/prediction';
+import { BARISTA_EXPRESS_PRESET } from '../../shared/src/presets';
 import {
   DEFAULTS,
   round1,
@@ -53,18 +54,25 @@ export type MachineConfig = Pick<
   | 'secondaryAdjustment'
 >;
 
-/** The machine the legacy model was written for (Sage/Breville Barista Express). */
-export const BARISTA_EXPRESS: Readonly<MachineConfig> = Object.freeze({
-  scaleMin: DEFAULTS.minSetting,
-  scaleMax: DEFAULTS.maxSetting,
-  step: 1,
-  stepped: true,
-  defaultDose: DEFAULTS.dose,
-  defaultRatio: DEFAULTS.ratio,
-  targetTimeMin: DEFAULTS.timeMin,
-  targetTimeMax: DEFAULTS.timeMax,
-  secondaryAdjustment: { name: 'Inner burr', min: 1, max: 10, step: 1, value: 5 },
-});
+/**
+ * The machine the legacy model was written for (Sage/Breville Barista Express), derived
+ * from the canonical preset in packages/shared (presets.ts). test/machine-adapter.test.ts
+ * checks it still matches the legacy DEFAULTS (dial 1–16, 18 g, 1:2, 25–30 s).
+ */
+export const BARISTA_EXPRESS: Readonly<MachineConfig> = (() => {
+  const m = BARISTA_EXPRESS_PRESET.machine;
+  return Object.freeze({
+    scaleMin: m.scaleMin,
+    scaleMax: m.scaleMax,
+    step: m.step,
+    stepped: m.stepped,
+    defaultDose: m.defaultDose,
+    defaultRatio: m.defaultRatio,
+    targetTimeMin: m.targetTimeMin,
+    targetTimeMax: m.targetTimeMax,
+    secondaryAdjustment: m.secondaryAdjustment ? { ...m.secondaryAdjustment } : null,
+  });
+})();
 
 const LEGACY_SPAN = DEFAULTS.maxSetting - DEFAULTS.minSetting; // 15 steps
 
