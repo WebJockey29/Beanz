@@ -76,7 +76,7 @@ Status values: `todo` · `in-progress` · `review` · `done` · `blocked`
 |-------|------|--------|--------|
 | 0. Foundation | Monorepo skeleton; contracts + DB schema; hosting plan; UX design system & flows; model ported to TS package; test harness (Vitest, API, Playwright, CI); legacy baseline | all | in-progress |
 | 1. Machines | Machine data model + config page; the model is parametrised per machine (replacing the hard-coded 1–16) | frontend, backend, model, tester | todo |
-| 2. Persistence | API server + SQLite + migrations; frontend talks to the API; localStorage import | backend, frontend, tester | todo |
+| 2. Persistence | Offline store (IndexedDB) + sync to the API (Postgres); Workers deploy; localStorage import | backend, frontend, tester | todo |
 | 3. Bean scan | Camera capture → upload → vision extraction → editable bean profile | frontend, backend, model (prompt/schema), tester | todo |
 | 4. Prediction v2 | Bean-feature priors, per-machine learning, confidence and explanation; offline evaluation harness | model, backend, tester | todo |
 | 5. Feedback loop & polish | Feedback tags + notes feed the model; PWA install; accessibility; error and empty states | frontend, model, tester | todo |
