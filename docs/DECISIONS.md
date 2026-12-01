@@ -2,6 +2,13 @@
 
 Newest first. Each entry records the decision, the reasoning, and who decided.
 
+## 2026-12-01: Owner answers for Phase 1
+
+- **Machine:** the owner uses a **Sage Barista Express (built-in grinder)**. This is the primary preset and the main validation target. Custom machines stay supported.
+- **No historical shot data** is available. The model is validated against the improved simulator until real shots are logged. The legacy-import feature drops in priority.
+- **Phase 1 includes the offline store** (IndexedDB plus sync), not just the machine config page.
+- **Research network access approved:** a personal "Beanz" cloud environment allows osti.gov, pmc.ncbi.nlm.nih.gov and pages.uoregon.edu so full papers can be read.
+
 ## 2026-12-01: Research findings adopted into the Phase 1/4 model plan (manager)
 
 From `docs/research/GRIND_SCIENCE.md` (first pass, based on abstracts):
