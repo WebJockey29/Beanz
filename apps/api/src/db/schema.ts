@@ -72,6 +72,7 @@ export const beans = pgTable(
     source: text('source').notNull().default('manual'),
     scanImageRef: text('scan_image_ref'),
     extractionConfidence: jsonb('extraction_confidence').$type<FieldConfidence>(),
+    isDecaf: boolean('is_decaf').notNull().default(false),
   },
   (t) => [index('beans_user_seq_idx').on(t.userId, t.seq), index('beans_user_created_idx').on(t.userId, t.createdAt)],
 );
@@ -86,6 +87,7 @@ export const bags = pgTable(
     machineId: uuid('machine_id').references(() => machines.id),
     openedAt: timestamp('opened_at', { withTimezone: true, mode: 'date' }),
     finishedAt: timestamp('finished_at', { withTimezone: true, mode: 'date' }),
+    frozen: boolean('frozen').notNull().default(false),
   },
   (t) => [
     index('bags_user_seq_idx').on(t.userId, t.seq),
@@ -115,6 +117,7 @@ export const shots = pgTable(
     predictedSetting: doublePrecision('predicted_setting'),
     predictedTime: doublePrecision('predicted_time'),
     pulledAt: timestamp('pulled_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+    secondarySetting: doublePrecision('secondary_setting'),
   },
   (t) => [
     index('shots_user_seq_idx').on(t.userId, t.seq),

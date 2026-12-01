@@ -20,6 +20,8 @@ import { lockUser } from '../db/lock';
 import { BAG_REFS, loadParents, SHOT_REFS, type Ref, type Tx } from '../db/refs';
 import { bagDto, beanDto, machineDto, shotDto } from '../db/mappers';
 import { bags, beans, machines, nextSeq, shots } from '../db/schema';
+import { refreshLearnedParams } from '../db/learned';
+import { stableJson } from '../db/stable-json';
 import { HttpError } from '../errors';
 import { formatIssues, jsonBody } from '../validate';
 
@@ -57,6 +59,14 @@ interface EntitySpec {
 
 const ts = (v: string | null | undefined) => (v ? new Date(v) : null);
 
+/**
+ * Drops undefined values. Optional fields added after v0.1 (isDecaf, frozen, secondarySetting)
+ * may be absent from an older client's push: absent means "keep the stored value" (the column
+ * default on insert), never "clear it".
+ */
+const defined = (o: Record<string, unknown>) =>
+  Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
+
 // Order matters: parents before children so a single push can create a whole tree.
 const SPECS: Record<EntityName, EntitySpec> = {
   machines: {
@@ -64,28 +74,35 @@ const SPECS: Record<EntityName, EntitySpec> = {
     schema: MachinePush as never,
     check: machineRangeIssues,
     refs: [],
-    toRow: ({ id: _i, deletedAt: _d, updatedAt: _u, ...fields }) => fields,
+    toRow: ({ id: _i, deletedAt: _d, updatedAt: _u, ...fields }) => defined(fields),
     toDto: machineDto,
   },
   beans: {
     table: beans,
     schema: BeanPush as never,
     refs: [],
-    toRow: ({ id: _i, deletedAt: _d, updatedAt: _u, ...fields }) => fields,
+    toRow: ({ id: _i, deletedAt: _d, updatedAt: _u, ...fields }) => defined(fields),
     toDto: beanDto,
   },
   bags: {
     table: bags,
     schema: BagPush as never,
     refs: BAG_REFS,
-    toRow: (r) => ({ beanId: r.beanId, machineId: r.machineId, openedAt: ts(r.openedAt), finishedAt: ts(r.finishedAt) }),
+    toRow: (r) =>
+      defined({
+        beanId: r.beanId,
+        machineId: r.machineId,
+        openedAt: ts(r.openedAt),
+        finishedAt: ts(r.finishedAt),
+        frozen: r.frozen,
+      }),
     toDto: bagDto,
   },
   shots: {
     table: shots,
     schema: ShotPush as never,
     refs: SHOT_REFS,
-    toRow: ({ id: _i, deletedAt: _d, updatedAt: _u, pulledAt, ...fields }) => ({ ...fields, pulledAt: ts(pulledAt) }),
+    toRow: ({ id: _i, deletedAt: _d, updatedAt: _u, pulledAt, ...fields }) => defined({ ...fields, pulledAt: ts(pulledAt) }),
     toDto: shotDto,
   },
 };
@@ -96,15 +113,6 @@ function norm(v: unknown): unknown {
   if (v instanceof Date) return v.getTime();
   if (typeof v === 'object') return stableJson(v);
   return v;
-}
-function stableJson(v: unknown): string {
-  if (Array.isArray(v)) return `[${v.map(stableJson).join(',')}]`;
-  if (v && typeof v === 'object')
-    return `{${Object.keys(v)
-      .sort()
-      .map((k) => `${JSON.stringify(k)}:${stableJson((v as Record<string, unknown>)[k])}`)
-      .join(',')}}`;
-  return JSON.stringify(v ?? null);
 }
 const sameContent = (row: Record<string, unknown>, values: Record<string, unknown>) =>
   Object.keys(values).every((k) => norm(row[k]) === norm(values[k]));
@@ -119,6 +127,8 @@ async function pushEntity(
   accepted: string[],
   rejected: SyncRejection[],
   conflicts: Row[],
+  /** Called for every row actually written (not for no-op replays). */
+  onWrite: (before: Row | undefined, after: Row) => void,
 ) {
   const spec = SPECS[entity];
   const t = spec.table;
@@ -216,6 +226,7 @@ async function pushEntity(
       continue;
     }
     existing.set(rec.id, row as unknown as Row);
+    onWrite(current, row as unknown as Row);
     accepted.push(rec.id);
   }
 }
@@ -251,13 +262,18 @@ export const syncRoutes = new Hono<AppEnv>().post('/', async (c) => {
   if (total > SYNC_MAX_PUSH)
     throw new HttpError(413, 'payload_too_large', `Push at most ${SYNC_MAX_PUSH} records per sync; split the batch`);
 
+  const learnMachines = new Set<string>();
   const result = await db.transaction(async (tx) => {
     await lockUser(tx, userId);
     const accepted = { machines: [], beans: [], bags: [], shots: [] } as Record<EntityName, string[]>;
     const rejected: SyncRejection[] = [];
     const conflicts = { machines: [], beans: [], bags: [], shots: [] } as Record<EntityName, Row[]>;
     for (const entity of ENTITY_NAMES)
-      await pushEntity(tx, userId, entity, req.changes[entity], accepted[entity], rejected, conflicts[entity]);
+      await pushEntity(tx, userId, entity, req.changes[entity], accepted[entity], rejected, conflicts[entity], (before, after) => {
+        if (entity !== 'shots') return;
+        learnMachines.add(after.machineId as string);
+        if (before) learnMachines.add(before.machineId as string);
+      });
     const pulled = await pull(tx, userId, req.cursor === null ? 0 : Number(req.cursor));
     // Server state of records refused as `deleted`, even if the cursor is already past them.
     for (const entity of ENTITY_NAMES) {
@@ -270,6 +286,10 @@ export const syncRoutes = new Hono<AppEnv>().post('/', async (c) => {
     }
     return { accepted, rejected, ...pulled };
   });
+
+  // Refresh the learnedParams cache of machines whose shots changed. Never fails the sync; the
+  // updated machine rows reach clients on their next pull.
+  await refreshLearnedParams(db, userId, learnMachines);
 
   const body = { ...result, cursor: String(result.cursor) } as SyncResponse;
   return c.json(body);

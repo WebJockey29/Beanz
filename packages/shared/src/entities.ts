@@ -142,6 +142,11 @@ const beanFieldsShape = {
   /** Opaque reference to a stored (EXIF-stripped) label image, if kept. */
   scanImageRef: z.string().max(500).nullable(),
   extractionConfidence: FieldConfidence.nullable(),
+  /**
+   * Decaffeinated (label or user). Optional so older clients and cached records stay valid; the
+   * server stores false when absent on create, and always returns it.
+   */
+  isDecaf: z.boolean().optional(),
 };
 
 export const BeanFields = z.object(beanFieldsShape);
@@ -167,6 +172,11 @@ const bagFieldsShape = {
   machineId: Id.nullable(),
   openedAt: Timestamp.nullable(),
   finishedAt: Timestamp.nullable(),
+  /**
+   * Beans of this bag were stored frozen and ground from frozen. Per bag, not per bean: the same
+   * bean can be bought twice and frozen once. Optional (server stores false when absent on create).
+   */
+  frozen: z.boolean().optional(),
 };
 
 export const BagFields = z.object(bagFieldsShape);
@@ -216,6 +226,11 @@ const shotFieldsShape = {
   predictedTime: z.number().positive().nullable(),
   /** When the shot was pulled (client clock). */
   pulledAt: Timestamp,
+  /**
+   * Secondary adjustment (inner burr) position when the shot was pulled, or null if unknown.
+   * Optional so older clients stay valid; the server stores null when absent on create and always returns it.
+   */
+  secondarySetting: z.number().nullable().optional(),
 };
 
 export const ShotFields = z.object(shotFieldsShape);

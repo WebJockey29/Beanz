@@ -4,6 +4,7 @@ import type { PgColumn } from 'drizzle-orm/pg-core';
 import type { z } from 'zod';
 import { Id, LIST_LIMIT_MAX } from '@beanz/shared';
 import type { AppEnv } from '../app';
+import type { Db } from '../db/client';
 import { lockUser } from '../db/lock';
 import { refIssues, type Ref } from '../db/refs';
 import { bags, beans, nextSeq, shots } from '../db/schema';
@@ -34,6 +35,11 @@ export interface ResourceSpec {
   /** API fields → column values (ISO strings → Date for timestamp columns). */
   toRow: (fields: Record<string, unknown>) => Record<string, unknown>;
   toDto: (row: any) => unknown;
+  /**
+   * Runs after a create/update/delete has committed, with the row before (undefined on create)
+   * and after the write. Must not throw (it would turn a committed write into an error response).
+   */
+  afterWrite?: (db: Db, userId: string, before: Record<string, unknown> | undefined, after: Record<string, unknown>) => Promise<void>;
 }
 
 const idParam = (raw: string) => parseWith(Id, raw);
@@ -129,6 +135,7 @@ export function resourceRoutes(spec: ResourceSpec) {
           .returning();
         return inserted!;
       });
+      await spec.afterWrite?.(db, userId, undefined, row);
       return c.json(spec.toDto(row), 201);
     })
 
@@ -137,11 +144,11 @@ export function resourceRoutes(spec: ResourceSpec) {
       const id = idParam(c.req.param('id'));
       const patch = await jsonBody(c, spec.update);
       const userId = c.get('userId');
-      const row = await db.transaction(async (tx) => {
+      const [before, row] = await db.transaction(async (tx) => {
         await lockUser(tx, userId);
         const where = scoped(userId, eq(t.id, id));
         const [current] = await tx
-          .select({ id: t.id })
+          .select()
           .from(t as typeof beans)
           .where(where);
         if (!current) throw notFound(spec.label);
@@ -152,8 +159,9 @@ export function resourceRoutes(spec: ResourceSpec) {
           .set({ ...spec.toRow(patch), updatedAt: new Date(), seq: nextSeq } as never)
           .where(where)
           .returning();
-        return updated!;
+        return [current, updated!] as const;
       });
+      await spec.afterWrite?.(db, userId, before, row);
       return c.json(spec.toDto(row));
     })
 
@@ -161,16 +169,18 @@ export function resourceRoutes(spec: ResourceSpec) {
       const { db } = c.get('deps');
       const id = idParam(c.req.param('id'));
       const userId = c.get('userId');
-      await db.transaction(async (tx) => {
+      const deleted = await db.transaction(async (tx) => {
         await lockUser(tx, userId);
         const now = new Date();
-        const deleted = await tx
+        const [row] = await tx
           .update(t)
           .set({ deletedAt: now, updatedAt: now, seq: nextSeq } as never)
           .where(scoped(userId, eq(t.id, id)))
-          .returning({ id: t.id });
-        if (!deleted.length) throw notFound(spec.label);
+          .returning();
+        if (!row) throw notFound(spec.label);
+        return row;
       });
+      await spec.afterWrite?.(db, userId, deleted, deleted);
       return c.body(null, 204);
     });
 }

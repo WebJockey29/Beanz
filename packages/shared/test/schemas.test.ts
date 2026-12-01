@@ -89,3 +89,27 @@ describe('createApiClient', () => {
     expect(err.isNetworkError).toBe(true);
   });
 });
+
+describe('round 2 optional fields (backward compatible)', () => {
+  const meta = { id: crypto.randomUUID(), createdAt: '2026-12-01T08:00:00.000Z', updatedAt: '2026-12-01T08:00:00.000Z', deletedAt: null };
+  it('accepts records without them (older servers / cached records) and validates them when present', async () => {
+    const { Bag, Bean, Shot, ShotPush } = await import('../src/index');
+    const shot = {
+      ...meta, bagId: crypto.randomUUID(), machineId: crypto.randomUUID(), grindSetting: 5, doseG: 18, yieldG: null,
+      timeS: null, feedbackTags: [], rating: null, notes: null, predictedSetting: null, predictedTime: null,
+      pulledAt: '2026-12-01T08:00:00.000Z',
+    };
+    expect(Shot.parse(shot).secondarySetting).toBeUndefined();
+    expect(Shot.parse({ ...shot, secondarySetting: null }).secondarySetting).toBeNull();
+    expect(Shot.parse({ ...shot, secondarySetting: 4 }).secondarySetting).toBe(4);
+    expect(Shot.safeParse({ ...shot, secondarySetting: '4' }).success).toBe(false);
+    expect(ShotPush.parse({ ...shot }).secondarySetting).toBeUndefined();
+    const bag = { ...meta, beanId: crypto.randomUUID(), machineId: null, openedAt: null, finishedAt: null };
+    expect(Bag.parse(bag).frozen).toBeUndefined();
+    expect(Bag.parse({ ...bag, frozen: true }).frozen).toBe(true);
+    expect(Bean.safeParse({ ...meta, roaster: null, name: 'x', origin: null, region: null, altitudeM: null, variety: null,
+      process: null, roastLevel: null, roastDate: null, tastingNotes: [], source: 'manual', scanImageRef: null,
+      extractionConfidence: null, isDecaf: 'no' }).success).toBe(false);
+    expect(ShotCreate.parse({ bagId: shot.bagId, machineId: shot.machineId, grindSetting: 5, doseG: 18, secondarySetting: 3 }).secondarySetting).toBe(3);
+  });
+});

@@ -12,6 +12,7 @@ import {
 import { bagDto, beanDto, shotDto } from '../db/mappers';
 import { BAG_REFS, SHOT_REFS } from '../db/refs';
 import { bags, beans, shots } from '../db/schema';
+import { refreshLearnedParams } from '../db/learned';
 import { datesToRow, resourceRoutes } from './resource';
 
 const identity = (f: Record<string, unknown>) => f;
@@ -40,6 +41,7 @@ export const beanRoutes = resourceRoutes({
     source: 'manual',
     scanImageRef: null,
     extractionConfidence: null,
+    isDecaf: false,
   }),
   toRow: identity,
   toDto: beanDto,
@@ -56,7 +58,7 @@ export const bagRoutes = resourceRoutes({
   sortColumn: bags.createdAt,
   sortKey: 'createdAt',
   refs: BAG_REFS,
-  defaults: () => ({ machineId: null, openedAt: new Date().toISOString(), finishedAt: null }),
+  defaults: () => ({ machineId: null, openedAt: new Date().toISOString(), finishedAt: null, frozen: false }),
   toRow: datesToRow('openedAt', 'finishedAt'),
   toDto: bagDto,
 });
@@ -81,7 +83,11 @@ export const shotRoutes = resourceRoutes({
     predictedSetting: null,
     predictedTime: null,
     pulledAt: new Date().toISOString(),
+    secondarySetting: null,
   }),
   toRow: datesToRow('pulledAt'),
   toDto: shotDto,
+  // Keep machines.learnedParams (a cache of learnMachine over the machine's shots) current.
+  afterWrite: (db, userId, before, after) =>
+    refreshLearnedParams(db, userId, [before?.machineId as string | undefined, after.machineId as string]),
 });

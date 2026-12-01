@@ -49,6 +49,7 @@ export const beanDto = (r: BeanRow): Bean => ({
   source: r.source as BeanSource,
   scanImageRef: r.scanImageRef,
   extractionConfidence: r.extractionConfidence ?? null,
+  isDecaf: r.isDecaf,
 });
 
 export const bagDto = (r: BagRow): Bag => ({
@@ -57,6 +58,7 @@ export const bagDto = (r: BagRow): Bag => ({
   machineId: r.machineId,
   openedAt: isoOrNull(r.openedAt),
   finishedAt: isoOrNull(r.finishedAt),
+  frozen: r.frozen,
 });
 
 export const shotDto = (r: ShotRow): Shot => ({
@@ -73,4 +75,5 @@ export const shotDto = (r: ShotRow): Shot => ({
   predictedSetting: r.predictedSetting,
   predictedTime: r.predictedTime,
   pulledAt: iso(r.pulledAt),
+  secondarySetting: r.secondarySetting,
 });

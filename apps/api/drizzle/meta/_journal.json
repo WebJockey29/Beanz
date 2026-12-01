@@ -15,6 +15,13 @@
       "when": 1796151604020,
       "tag": "0001_list_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796166197261,
+      "tag": "0002_decaf_frozen_secondary",
+      "breakpoints": true
     }
   ]
 }

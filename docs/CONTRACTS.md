@@ -73,7 +73,25 @@ JSON), and an index on `(user_id, seq)`.
 | `defaultDose` | number (g) | (0, 40], default 18 |
 | `defaultRatio` | number | (0, 10], default 2 (18 g → 36 g) |
 | `targetTimeMin`, `targetTimeMax` | number (s) | default 25 / 30; min ≤ max |
-| `learnedParams` | object \| null | **owned by `packages/model`** (e.g. per-machine `k`); opaque to the API |
+| `learnedParams` | object \| null | **owned by `packages/model`** (schema v1: `docs/MODEL.md` §3.7). A **server-maintained cache** of `learnMachine(machine, pastBags)`; see *Learned params cache* below |
+
+#### Learned params cache [implemented]
+
+After every shot create / update / delete (REST, or a shot actually written by `POST /api/sync`), the
+API recomputes `learnMachine` from `@beanz/model` over **all live shots of that machine** (both the old
+and new machine when a shot moves) and stores it in `machines.learnedParams`:
+
+- Past bags = the machine's live shots grouped by bag, bags ordered by their first `pulledAt` (oldest
+  first); shots of deleted bags are ignored. Bean features: `roastLevel`, `process`, `altitudeM`,
+  `roastDate`, `isDecaf` (bean) and `frozen` (bag). `secondaryValue` = the bag's first non-null shot
+  `secondarySetting`.
+- No live shots left → `null`. Unchanged result → no write. Otherwise the machine row gets a new
+  `updatedAt`/`seq`, so other devices receive it on their next sync pull (not in the response of the
+  push that triggered it: the refresh runs after that transaction commits).
+- It runs after the write has committed and **never fails the request**; on error it is logged and the
+  old value stays. It is always recomputable from shots, so clients may also recompute it locally
+  (`parseLearnedParams` returns null for anything it doesn't understand). A client value pushed via
+  sync or `PATCH` is stored as-is until the next shot write replaces it.
 
 ### Bean (`beans`): machine-independent profile [implemented]
 
@@ -89,6 +107,7 @@ JSON), and an index on `(user_id, seq)`.
 | `source` | `scan` `manual` `import` | default `manual` |
 | `scanImageRef` | string \| null | opaque ref to a stored, EXIF-stripped image (if kept) |
 | `extractionConfidence` | `{ [field]: 0..1 }` \| null | from the scan |
+| `isDecaf` | boolean (optional in the type) | default `false`; the server always returns it. Feeds the bean prior (`docs/MODEL.md` §3.4) |
 
 ### Bag (`bags`) [implemented]
 
@@ -97,6 +116,12 @@ JSON), and an index on `(user_id, seq)`.
 | `beanId` | uuid | required, FK → beans (same user) |
 | `machineId` | uuid \| null | FK → machines |
 | `openedAt`, `finishedAt` | timestamp \| null | REST create defaults `openedAt` to now |
+| `frozen` | boolean (optional in the type) | default `false`; the server always returns it. Beans stored frozen and ground from frozen |
+
+**Why `frozen` is on the bag, not the bean:** a bean is the label profile (what the roaster sells)
+and is shared by every bag of it; freezing is how *this* bag was stored. The same bean bought twice
+may be frozen once and not the other time, and a scan never knows it. `isDecaf` is a property of the
+coffee itself, so it lives on the bean.
 
 ### Shot (`shots`) [implemented]
 
@@ -113,6 +138,13 @@ JSON), and an index on `(user_id, seq)`.
 | `notes` | string \| null | ≤ 2000 |
 | `predictedSetting`, `predictedTime` | number \| null | what the model recommended before this shot (evaluation) |
 | `pulledAt` | timestamp | client clock; REST create defaults to now. Lists sort by it |
+| `secondarySetting` | number \| null (optional in the type) | secondary adjustment (inner burr) position when the shot was pulled; default `null` = unknown; the server always returns it |
+
+**Round-2 fields are backward compatible.** `Bean.isDecaf`, `Bag.frozen` and `Shot.secondarySetting`
+are `.optional()` in every schema (records, create, update, push), so older clients, cached
+IndexedDB records and literals without them still type-check and validate. The server always
+returns them. In a sync push, **an absent key keeps the stored value** (the column default on
+insert); it never clears it. Send `null` / `false` explicitly to clear.
 
 ### PredictionResult (not stored) [type implemented; endpoint planned]
 
@@ -155,7 +187,9 @@ await api.machines.create(body);   // or queue it for sync with deletedAt: null
 
 ### Migrations
 
-Drizzle Kit, versioned SQL in `apps/api/drizzle/` (`0000_init.sql`, `0001_list_indexes.sql`, …). Edit
+Drizzle Kit, versioned SQL in `apps/api/drizzle/` (`0000_init.sql`, `0001_list_indexes.sql`,
+`0002_decaf_frozen_secondary.sql` (adds `beans.is_decaf`, `bags.frozen` (both `boolean NOT NULL DEFAULT false`)
+and `shots.secondary_setting` (`double precision NULL`)), …). Edit
 `apps/api/src/db/schema.ts` → `npm run db:generate` → commit the new SQL. Migrations are
 forward-only; never edit an applied one.
 
@@ -213,9 +247,10 @@ keys, every write bumps the sync `seq`), plus **paged lists, newest first**:
 - **Pagination:** `limit` 1–200 (default 50). `nextCursor` is opaque; pass it back as `?cursor=`
   for the next page; `null` = last page. Keyset-based, so rows created meanwhile don't shift pages.
   Filters combine with AND. Unknown query params → 400. Deleted records never appear in lists.
-- **Defaults on create:** bean `source: 'manual'`, `tastingNotes: []`, other fields `null`;
-  bag `machineId: null`, `openedAt: now`, `finishedAt: null`; shot `feedbackTags: []`,
-  `pulledAt: now`, other optional fields `null`.
+- **Defaults on create:** bean `source: 'manual'`, `tastingNotes: []`, `isDecaf: false`, other fields `null`;
+  bag `machineId: null`, `openedAt: now`, `finishedAt: null`, `frozen: false`; shot `feedbackTags: []`,
+  `pulledAt: now`, other optional fields (incl. `secondarySetting`) `null`.
+- **Side effect:** shot writes refresh the machine's `learnedParams` cache (§2, Machine).
 - **References:** a bag's `beanId`/`machineId` and a shot's `bagId`/`machineId` must be **live**
   records of this user, on create and when changed by `PATCH`; otherwise
   `400 validation_error` with `details: [{ path: 'bagId', message: '… does not exist' | '… has been deleted' }]`.
