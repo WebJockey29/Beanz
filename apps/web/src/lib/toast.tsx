@@ -9,9 +9,15 @@ const ToastContext = createContext<ToastApi>({ show: () => {} });
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toast, setToast] = useState<Toast | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const nextId = useRef(0);
 
   const show = useCallback((t: Omit<Toast, 'id'>) => {
-    setToast({ ...t, id: Date.now() });
+    setToast({ ...t, id: ++nextId.current });
+  }, []);
+
+  /** Dismiss only this toast, so a toast shown by its own action isn't wiped in the same update. */
+  const dismiss = useCallback((id: number) => {
+    setToast((current) => (current?.id === id ? null : current));
   }, []);
 
   useEffect(() => {
@@ -34,8 +40,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 className="toast__action"
                 data-testid="toast-action"
                 onClick={() => {
+                  dismiss(toast.id);
                   toast.onAction?.();
-                  setToast(null);
                 }}
               >
                 {toast.actionLabel}

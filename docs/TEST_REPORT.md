@@ -7,6 +7,7 @@ Owner: `e2e-tester`. Newest run first.
 - **Commit:** `c95e83f`, plus the uncommitted harness from this round (`e2e/**`, `playwright.config.ts`,
   `.github/workflows/ci.yml`, root `package.json` script `test:e2e`, and devDeps `@playwright/test@1.63.0` and `@axe-core/playwright@4.14.0`).
 - **Environment:** Node 22.23.5, npm 10.9.9, preinstalled Chromium at `/opt/pw-browsers/chromium` (build 1243).
+- **Update (manager, re-verified):** the toast Undo defect is **fixed** (`apps/web/src/lib/toast.tsx`, with a regression test in `apps/web/test/toast.test.tsx`). The `test.fail()` marker was removed, and the full e2e run is now **133/133 passing**, with web unit tests at 11/11. **Phase 0 verdict: PASS.**
 - **Verdict: FAIL.** One minor product defect is open (toast Undo, below). Everything else passed. The defect
   is tracked as an expected failure (`test.fail()`), so `npm run test:e2e` exits 0 and CI stays green. The
   test turns red as soon as the bug is fixed, which is the signal to remove the marker.

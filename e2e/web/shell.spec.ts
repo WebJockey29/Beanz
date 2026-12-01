@@ -169,10 +169,6 @@ test.describe('Brew: log a shot', () => {
   });
 
   test('Undo on the save toast confirms with "Shot removed"', async ({ page }) => {
-    // KNOWN BUG (owner frontend-ux, apps/web/src/lib/toast.tsx): the toast action calls
-    // onAction() — which show()s "Shot removed" — and then setToast(null) in the same batch,
-    // so the confirmation toast is swallowed. Remove test.fail() once fixed.
-    test.fail();
     await page.goto('/');
     await page.getByTestId('shot-time').fill('22');
     await page.getByTestId('shot-save').click();
