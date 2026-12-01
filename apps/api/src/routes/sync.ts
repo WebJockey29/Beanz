@@ -1,6 +1,5 @@
 import { Hono } from 'hono';
-import { and, asc, eq, gt } from 'drizzle-orm';
-import type { PgTable } from 'drizzle-orm/pg-core';
+import { and, asc, eq, gt, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   BagPush,
@@ -12,18 +11,18 @@ import {
   SYNC_MAX_PUSH,
   SYNC_PULL_LIMIT,
   type SyncRejection,
+  type SyncRejectionCode,
   type SyncResponse,
   machineRangeIssues,
 } from '@beanz/shared';
 import type { AppEnv } from '../app';
-import type { Db } from '../db/client';
 import { lockUser } from '../db/lock';
+import { BAG_REFS, loadParents, SHOT_REFS, type Ref, type Tx } from '../db/refs';
 import { bagDto, beanDto, machineDto, shotDto } from '../db/mappers';
 import { bags, beans, machines, nextSeq, shots } from '../db/schema';
 import { HttpError } from '../errors';
 import { formatIssues, jsonBody } from '../validate';
 
-type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
 /**
  * Server-side envelope: records are validated one by one so a single bad
@@ -44,14 +43,12 @@ const SyncEnvelope = z.object({
     .default({ machines: [], beans: [], bags: [], shots: [] }),
 });
 
-type Ref = { field: string; table: PgTable & { id: any; userId: any }; entity: EntityName };
-
 interface EntitySpec {
   table: typeof machines | typeof beans | typeof bags | typeof shots;
   schema: z.ZodType<Record<string, unknown> & { id: string; deletedAt: string | null }>;
   /** Extra cross-field rules beyond the Zod schema. */
   check?: (rec: any) => string[];
-  /** Foreign keys that must point at the same user's records. */
+  /** Foreign keys that must point at the same user's records (soft-deleted parents are fine). */
   refs: Ref[];
   /** Push record → column values (excluding id/user/meta). */
   toRow: (rec: any) => Record<string, unknown>;
@@ -80,29 +77,39 @@ const SPECS: Record<EntityName, EntitySpec> = {
   bags: {
     table: bags,
     schema: BagPush as never,
-    refs: [
-      { field: 'beanId', table: beans, entity: 'beans' },
-      { field: 'machineId', table: machines, entity: 'machines' },
-    ],
+    refs: BAG_REFS,
     toRow: (r) => ({ beanId: r.beanId, machineId: r.machineId, openedAt: ts(r.openedAt), finishedAt: ts(r.finishedAt) }),
     toDto: bagDto,
   },
   shots: {
     table: shots,
     schema: ShotPush as never,
-    refs: [
-      { field: 'bagId', table: bags, entity: 'bags' },
-      { field: 'machineId', table: machines, entity: 'machines' },
-    ],
+    refs: SHOT_REFS,
     toRow: ({ id: _i, deletedAt: _d, updatedAt: _u, pulledAt, ...fields }) => ({ ...fields, pulledAt: ts(pulledAt) }),
     toDto: shotDto,
   },
 };
 
-async function ownerOf(tx: Tx, table: EntitySpec['table'] | Ref['table'], id: string): Promise<string | null> {
-  const [row] = await tx.select({ userId: table.userId }).from(table as typeof machines).where(eq(table.id, id));
-  return (row?.userId as string | undefined) ?? null;
+/** Comparable form of a column value: dates by instant, JSON by sorted keys (jsonb reorders keys). */
+function norm(v: unknown): unknown {
+  if (v === undefined || v === null) return null;
+  if (v instanceof Date) return v.getTime();
+  if (typeof v === 'object') return stableJson(v);
+  return v;
 }
+function stableJson(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(stableJson).join(',')}]`;
+  if (v && typeof v === 'object')
+    return `{${Object.keys(v)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${stableJson((v as Record<string, unknown>)[k])}`)
+      .join(',')}}`;
+  return JSON.stringify(v ?? null);
+}
+const sameContent = (row: Record<string, unknown>, values: Record<string, unknown>) =>
+  Object.keys(values).every((k) => norm(row[k]) === norm(values[k]));
+
+type Row = Record<string, unknown> & { id: string; userId: string; deletedAt: Date | null };
 
 async function pushEntity(
   tx: Tx,
@@ -111,11 +118,16 @@ async function pushEntity(
   records: unknown[],
   accepted: string[],
   rejected: SyncRejection[],
+  conflicts: Row[],
 ) {
   const spec = SPECS[entity];
-  const reject = (id: unknown, code: string, message: string) =>
-    rejected.push({ entity, id: typeof id === 'string' ? id : '', code, message });
+  const t = spec.table;
+  const reject = (id: unknown, code: SyncRejectionCode, message: string) =>
+    rejected.push({ entity, id: typeof id === 'string' ? id : '', code, message, retryable: code === 'missing_reference' });
 
+  // 1. Validate every record (no DB access).
+  type Rec = Record<string, unknown> & { id: string; deletedAt: string | null };
+  const valid: Rec[] = [];
   for (const raw of records) {
     const rawId = (raw as { id?: unknown } | null)?.id;
     const parsed = spec.schema.safeParse(raw);
@@ -126,38 +138,84 @@ async function pushEntity(
       reject(rawId, 'validation_error', msg);
       continue;
     }
-    const rec = parsed.data;
-    const extra = spec.check?.(rec) ?? [];
-    if (extra.length) {
-      reject(rec.id, 'validation_error', extra.join('; '));
-      continue;
-    }
-    const owner = await ownerOf(tx, spec.table, rec.id);
-    if (owner && owner !== userId) {
+    const extra = spec.check?.(parsed.data) ?? [];
+    if (extra.length) reject(parsed.data.id, 'validation_error', extra.join('; '));
+    else valid.push(parsed.data);
+  }
+  if (!valid.length) return;
+
+  // 2. Batch-load existing rows and referenced parents (one query per table, not per record).
+  //    Parents pushed earlier in this request are already written, so they are found here.
+  const existing = new Map<string, Row>();
+  const ids = [...new Set(valid.map((r) => r.id))];
+  for (const row of await tx.select().from(t as typeof machines).where(inArray(t.id, ids)))
+    existing.set(row.id, row as unknown as Row);
+  const parents = new Map<Ref, Awaited<ReturnType<typeof loadParents>>>();
+  for (const ref of spec.refs)
+    parents.set(
+      ref,
+      await loadParents(
+        tx,
+        ref.table,
+        valid.map((r) => r[ref.field]).filter((v): v is string => typeof v === 'string'),
+      ),
+    );
+
+  // 3. Apply one by one, in array order (a repeated id: the later copy wins).
+  for (const rec of valid) {
+    const current = existing.get(rec.id);
+    if (current && current.userId !== userId) {
       reject(rec.id, 'forbidden', 'This id belongs to another account');
       continue;
     }
+
+    // Deletes win: a tombstone is final. Re-sending it is a no-op; a live version is refused
+    // and the tombstone goes back in `changes` so the client converges.
+    if (current?.deletedAt) {
+      if (rec.deletedAt) accepted.push(rec.id);
+      else {
+        reject(rec.id, 'deleted', `This ${entity.slice(0, -1)} was deleted on the server; apply the tombstone in changes`);
+        conflicts.push(current);
+      }
+      continue;
+    }
+
     let missing: string | null = null;
     for (const ref of spec.refs) {
       const refId = rec[ref.field];
       if (refId == null) continue;
-      if ((await ownerOf(tx, ref.table, refId as string)) !== userId) {
-        missing = `${ref.field} ${String(refId)} does not exist (push ${ref.entity} first)`;
+      if (parents.get(ref)!.get(refId as string)?.userId !== userId) {
+        missing = `${ref.field} ${String(refId)} is not on the server yet (push ${ref.entity} first, then retry)`;
         break;
       }
     }
     if (missing) {
-      reject(rec.id, 'missing_reference', missing);
+      // A tombstone for a record the server never saw has nothing to delete: accept it as a no-op.
+      if (!current && rec.deletedAt) accepted.push(rec.id);
+      else reject(rec.id, 'missing_reference', missing);
+      continue;
+    }
+
+    const fields = { ...spec.toRow(rec), deletedAt: ts(rec.deletedAt) };
+    // Idempotent replay: identical content leaves the row (and its seq/updatedAt) untouched.
+    if (current && sameContent(current, fields)) {
+      accepted.push(rec.id);
       continue;
     }
 
     // Last-write-wins by server-received time: whatever arrives last is stored.
     const now = new Date();
-    const values = { ...spec.toRow(rec), deletedAt: ts(rec.deletedAt), updatedAt: now, seq: nextSeq };
-    await tx
-      .insert(spec.table)
+    const values = { ...fields, updatedAt: now, seq: nextSeq };
+    const [row] = await tx
+      .insert(t)
       .values({ ...values, id: rec.id, userId, createdAt: now } as never)
-      .onConflictDoUpdate({ target: spec.table.id, set: values as never });
+      .onConflictDoUpdate({ target: t.id, set: values as never, setWhere: eq(t.userId, userId) })
+      .returning();
+    if (!row) {
+      reject(rec.id, 'forbidden', 'This id belongs to another account');
+      continue;
+    }
+    existing.set(rec.id, row as unknown as Row);
     accepted.push(rec.id);
   }
 }
@@ -197,9 +255,19 @@ export const syncRoutes = new Hono<AppEnv>().post('/', async (c) => {
     await lockUser(tx, userId);
     const accepted = { machines: [], beans: [], bags: [], shots: [] } as Record<EntityName, string[]>;
     const rejected: SyncRejection[] = [];
+    const conflicts = { machines: [], beans: [], bags: [], shots: [] } as Record<EntityName, Row[]>;
     for (const entity of ENTITY_NAMES)
-      await pushEntity(tx, userId, entity, req.changes[entity], accepted[entity], rejected);
+      await pushEntity(tx, userId, entity, req.changes[entity], accepted[entity], rejected, conflicts[entity]);
     const pulled = await pull(tx, userId, req.cursor === null ? 0 : Number(req.cursor));
+    // Server state of records refused as `deleted`, even if the cursor is already past them.
+    for (const entity of ENTITY_NAMES) {
+      const seen = new Set((pulled.changes[entity] as { id: string }[]).map((r) => r.id));
+      for (const row of conflicts[entity])
+        if (!seen.has(row.id)) {
+          seen.add(row.id);
+          pulled.changes[entity].push(SPECS[entity].toDto(row));
+        }
+    }
     return { accepted, rejected, ...pulled };
   });
 

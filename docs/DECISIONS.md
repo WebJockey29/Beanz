@@ -2,6 +2,10 @@
 
 Newest first. Each entry records the decision, the reasoning, and who decided.
 
+## 2026-12-01: Sync rule "deletes win" (manager approved)
+
+A record deleted on any device stays deleted. A stale edit from another device can't bring it back. Undo must therefore happen locally, before the delete syncs. Exact replays don't re-broadcast, and a missing parent is the only retryable rejection. For a single user, last-write-wins by server arrival time is acceptable; revisit this when multi-user accounts arrive.
+
 ## 2026-12-01: Owner answers for Phase 1
 
 - **Machine:** the owner uses a **Sage Barista Express (built-in grinder)**. This is the primary preset and the main validation target. Custom machines stay supported.

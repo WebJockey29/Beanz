@@ -5,6 +5,7 @@ import type { Config } from './config';
 import type { Db } from './db/client';
 import { errorJson, HttpError } from './errors';
 import { auth, type AuthVars } from './middleware/auth';
+import { bagRoutes, beanRoutes, shotRoutes } from './routes/entities';
 import { healthRoutes } from './routes/health';
 import { machineRoutes } from './routes/machines';
 import { scanRoutes } from './routes/scan';
@@ -36,6 +37,9 @@ export function createApp(deps: AppDeps) {
 
   app.route('/api/health', healthRoutes);
   app.route('/api/machines', machineRoutes);
+  app.route('/api/beans', beanRoutes);
+  app.route('/api/bags', bagRoutes);
+  app.route('/api/shots', shotRoutes);
   app.route('/api/scan', scanRoutes);
   app.route('/api/sync', syncRoutes);
 

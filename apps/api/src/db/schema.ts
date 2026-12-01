@@ -73,7 +73,7 @@ export const beans = pgTable(
     scanImageRef: text('scan_image_ref'),
     extractionConfidence: jsonb('extraction_confidence').$type<FieldConfidence>(),
   },
-  (t) => [index('beans_user_seq_idx').on(t.userId, t.seq)],
+  (t) => [index('beans_user_seq_idx').on(t.userId, t.seq), index('beans_user_created_idx').on(t.userId, t.createdAt)],
 );
 
 export const bags = pgTable(
@@ -87,7 +87,12 @@ export const bags = pgTable(
     openedAt: timestamp('opened_at', { withTimezone: true, mode: 'date' }),
     finishedAt: timestamp('finished_at', { withTimezone: true, mode: 'date' }),
   },
-  (t) => [index('bags_user_seq_idx').on(t.userId, t.seq), index('bags_bean_idx').on(t.beanId)],
+  (t) => [
+    index('bags_user_seq_idx').on(t.userId, t.seq),
+    index('bags_bean_idx').on(t.beanId),
+    index('bags_machine_idx').on(t.machineId),
+    index('bags_user_created_idx').on(t.userId, t.createdAt),
+  ],
 );
 
 export const shots = pgTable(
@@ -115,6 +120,7 @@ export const shots = pgTable(
     index('shots_user_seq_idx').on(t.userId, t.seq),
     index('shots_bag_idx').on(t.bagId),
     index('shots_machine_idx').on(t.machineId),
+    index('shots_user_pulled_idx').on(t.userId, t.pulledAt),
   ],
 );
 

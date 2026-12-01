@@ -1,5 +1,22 @@
 import { z } from 'zod';
-import { Machine, MachineCreate, MachineUpdate } from './entities';
+import {
+  Bag,
+  BagCreate,
+  type BagListQuery,
+  BagUpdate,
+  Bean,
+  BeanCreate,
+  type BeanListQuery,
+  BeanUpdate,
+  Machine,
+  MachineCreate,
+  MachineUpdate,
+  PageResponse,
+  Shot,
+  ShotCreate,
+  type ShotListQuery,
+  ShotUpdate,
+} from './entities';
 import { ApiError, ApiErrorBody } from './errors';
 import { ScanResponse } from './scan';
 import { SyncRequest, SyncResponse } from './sync';
@@ -72,6 +89,28 @@ export function createApiClient(opts: ApiClientOptions) {
 
   const MachineList = z.object({ items: z.array(Machine) });
 
+  const qs = (params: Record<string, string | number | undefined> = {}) => {
+    const entries = Object.entries(params).filter(([, v]) => v !== undefined && v !== '');
+    return entries.length ? `?${new URLSearchParams(entries.map(([k, v]): [string, string] => [k, String(v)])).toString()}` : '';
+  };
+
+  /** CRUD for a paged entity (beans, bags, shots). */
+  function resource<T extends z.ZodType, C, U, Q extends { [K in keyof Q]?: string | number }>(
+    path: string,
+    item: T,
+  ) {
+    const Page = PageResponse(item);
+    const one = (id: string) => `${path}/${encodeURIComponent(id)}`;
+    return {
+      /** One page, newest first. Pass `nextCursor` back as `cursor` for the next page. */
+      list: (query?: Q) => request('GET', `${path}${qs(query as Record<string, string | number | undefined>)}`, Page),
+      get: (id: string) => request('GET', one(id), item),
+      create: (input: C) => request('POST', path, item, input),
+      update: (id: string, patch: U) => request('PATCH', one(id), item, patch),
+      delete: (id: string) => request('DELETE', one(id), null),
+    };
+  }
+
   return {
     health: () => request('GET', '/api/health', HealthResponse),
     machines: {
@@ -82,6 +121,9 @@ export function createApiClient(opts: ApiClientOptions) {
         request('PATCH', `/api/machines/${encodeURIComponent(id)}`, Machine, patch),
       delete: (id: string) => request('DELETE', `/api/machines/${encodeURIComponent(id)}`, null),
     },
+    beans: resource<typeof Bean, z.input<typeof BeanCreate>, BeanUpdate, BeanListQuery>('/api/beans', Bean),
+    bags: resource<typeof Bag, z.input<typeof BagCreate>, BagUpdate, BagListQuery>('/api/bags', Bag),
+    shots: resource<typeof Shot, z.input<typeof ShotCreate>, ShotUpdate, ShotListQuery>('/api/shots', Shot),
     /** Upload a label photo (Blob/File). Returns an unsaved draft for the user to confirm. */
     scan: (image: Blob, filename = 'label.jpg') => {
       const form = new FormData();

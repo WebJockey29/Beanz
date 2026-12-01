@@ -240,3 +240,34 @@ export type ShotUpdate = z.infer<typeof ShotUpdate>;
 
 export const ListResponse = <T extends z.ZodType>(item: T) => z.object({ items: z.array(item) });
 
+// ---------------------------------------------------------------------------
+// Paged lists (GET /api/beans, /api/bags, /api/shots): newest first, keyset pagination.
+
+export const LIST_LIMIT_DEFAULT = 50;
+export const LIST_LIMIT_MAX = 200;
+
+/** Opaque page cursor returned as `nextCursor`; pass back as `?cursor=`. */
+export const PageCursor = z.string().regex(/^[A-Za-z0-9_-]{1,200}$/, 'cursor must be a nextCursor value from a previous page');
+
+const pageQueryShape = {
+  limit: z.coerce.number().int().min(1).max(LIST_LIMIT_MAX).default(LIST_LIMIT_DEFAULT),
+  cursor: PageCursor.optional(),
+};
+
+/** `GET /api/beans?limit&cursor` (ordered by createdAt, newest first). */
+export const BeanListQuery = z.object(pageQueryShape).strict();
+export type BeanListQuery = { limit?: number; cursor?: string };
+
+/** `GET /api/bags?beanId&machineId&limit&cursor` (ordered by createdAt, newest first). */
+export const BagListQuery = z.object({ ...pageQueryShape, beanId: Id.optional(), machineId: Id.optional() }).strict();
+export type BagListQuery = BeanListQuery & { beanId?: string; machineId?: string };
+
+/** `GET /api/shots?bagId&machineId&limit&cursor` (ordered by pulledAt, newest first). */
+export const ShotListQuery = z.object({ ...pageQueryShape, bagId: Id.optional(), machineId: Id.optional() }).strict();
+export type ShotListQuery = BeanListQuery & { bagId?: string; machineId?: string };
+
+/** A page of a list. `nextCursor` is null on the last page. */
+export const PageResponse = <T extends z.ZodType>(item: T) =>
+  z.object({ items: z.array(item), nextCursor: PageCursor.nullable() });
+export type Page<T> = { items: T[]; nextCursor: string | null };
+

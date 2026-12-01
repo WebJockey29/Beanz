@@ -40,11 +40,26 @@ export const SyncRequest = z.object({
 });
 export type SyncRequest = z.input<typeof SyncRequest>;
 
+/**
+ * Why a pushed record was refused, and what the client does about it:
+ * - `validation_error`  invalid record (schema / cross-field rule). Not retryable: flag it for the user, drop from the queue.
+ * - `forbidden`         the id belongs to another account. Not retryable: drop it.
+ * - `missing_reference` a parent (bean/bag/machine) is not on the server *yet*. Retryable:
+ *                       keep it queued and push again after the parent is accepted.
+ * - `deleted`           the record was deleted on the server (deletes win). Not retryable: the
+ *                       server's tombstone is included in `changes`; apply it and drop the edit.
+ */
+export const SYNC_REJECTION_CODES = ['validation_error', 'forbidden', 'missing_reference', 'deleted'] as const;
+export type SyncRejectionCode = (typeof SYNC_REJECTION_CODES)[number];
+
 export const SyncRejection = z.object({
   entity: EntityName,
   id: z.string(),
+  /** One of SYNC_REJECTION_CODES (kept a string so older clients tolerate new codes). */
   code: z.string(),
   message: z.string(),
+  /** true = keep the record queued and push it again later (only `missing_reference` today). */
+  retryable: z.boolean().default(false),
 });
 export type SyncRejection = z.infer<typeof SyncRejection>;
 
@@ -60,9 +75,12 @@ export const SyncResponse = z.object({
     bags: z.array(Id),
     shots: z.array(Id),
   }),
-  /** Pushed records the server refused (validation, unknown reference, ...). Do not retry unchanged. */
+  /** Pushed records the server refused. Re-push only those with `retryable: true`; see SYNC_REJECTION_CODES. */
   rejected: z.array(SyncRejection),
-  /** Server state of every record changed since `cursor` (incl. this push and tombstones). */
+  /**
+   * Server state of every record changed since `cursor` (incl. this push and tombstones), plus the
+   * server tombstone of every record rejected as `deleted`. Apply each by id.
+   */
   changes: z.object({
     machines: z.array(Machine),
     beans: z.array(Bean),

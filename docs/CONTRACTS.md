@@ -75,7 +75,7 @@ JSON), and an index on `(user_id, seq)`.
 | `targetTimeMin`, `targetTimeMax` | number (s) | default 25 / 30; min ≤ max |
 | `learnedParams` | object \| null | **owned by `packages/model`** (e.g. per-machine `k`); opaque to the API |
 
-### Bean (`beans`): machine-independent profile [schema + sync implemented; REST planned]
+### Bean (`beans`): machine-independent profile [implemented]
 
 | Field | Type | Constraints |
 |---|---|---|
@@ -90,15 +90,15 @@ JSON), and an index on `(user_id, seq)`.
 | `scanImageRef` | string \| null | opaque ref to a stored, EXIF-stripped image (if kept) |
 | `extractionConfidence` | `{ [field]: 0..1 }` \| null | from the scan |
 
-### Bag (`bags`) [schema + sync implemented; REST planned]
+### Bag (`bags`) [implemented]
 
 | Field | Type | Constraints |
 |---|---|---|
 | `beanId` | uuid | required, FK → beans (same user) |
 | `machineId` | uuid \| null | FK → machines |
-| `openedAt`, `finishedAt` | timestamp \| null | |
+| `openedAt`, `finishedAt` | timestamp \| null | REST create defaults `openedAt` to now |
 
-### Shot (`shots`) [schema + sync implemented; REST planned]
+### Shot (`shots`) [implemented]
 
 | Field | Type | Constraints |
 |---|---|---|
@@ -112,7 +112,7 @@ JSON), and an index on `(user_id, seq)`.
 | `rating` | int 1–5 \| null | |
 | `notes` | string \| null | ≤ 2000 |
 | `predictedSetting`, `predictedTime` | number \| null | what the model recommended before this shot (evaluation) |
-| `pulledAt` | timestamp | client clock; default now |
+| `pulledAt` | timestamp | client clock; REST create defaults to now. Lists sort by it |
 
 ### PredictionResult (not stored) [type implemented; endpoint planned]
 
@@ -124,9 +124,38 @@ JSON), and an index on `(user_id, seq)`.
 `range[0] <= range[1]`; `confidence` in [0, 1]. Produced by `packages/model` (offline in the
 web app) and by `GET /api/predict`.
 
+### Machine presets (`MACHINE_PRESETS` in `packages/shared/src/presets.ts`) [implemented]
+
+Canonical built-in machine data, shared by the web app (machine set-up), the API and the model.
+Not stored: picking a preset creates an ordinary Machine copy the user can edit.
+
+```ts
+interface MachinePreset {
+  id: string;                          // stable slug, e.g. 'sage-barista-express'
+  label: string;                       // 'Sage / Breville Barista Express (BES870/BES875)'
+  brandAliases: readonly string[];     // ['Sage', 'Breville']
+  modelCodes: readonly string[];       // ['BES870', 'BES875']
+  machine: Omit<MachineFields, 'learnedParams'>;  // exactly the Machine field names
+  notes: readonly string[];            // short "why these numbers" lines for the UI
+}
+```
+
+| Preset | Dial | Secondary | Dose → yield | Time |
+|---|---|---|---|---|
+| `sage-barista-express` (BES870/875) | `scaleMin 1`, `scaleMax 16`, `step 1`, `stepped: true` (1 = finest) | `{ name: 'Inner burr', min: 1, max: 10, step: 1, value: 5 }` | 18 g, ratio 2 (36 g) | 25–30 s |
+
+```ts
+import { BARISTA_EXPRESS_PRESET, MACHINE_PRESETS, findMachinePreset, machineFromPreset } from '@beanz/shared';
+const body = machineFromPreset(BARISTA_EXPRESS_PRESET, { id: crypto.randomUUID() }); // MachineCreate & MachineFields
+await api.machines.create(body);   // or queue it for sync with deletedAt: null
+```
+
+`packages/model` should read these values instead of keeping its own copy (its
+`BARISTA_EXPRESS` in `machine-adapter.ts` currently duplicates them; same numbers).
+
 ### Migrations
 
-Drizzle Kit, versioned SQL in `apps/api/drizzle/` (`0000_init.sql`, …). Edit
+Drizzle Kit, versioned SQL in `apps/api/drizzle/` (`0000_init.sql`, `0001_list_indexes.sql`, …). Edit
 `apps/api/src/db/schema.ts` → `npm run db:generate` → commit the new SQL. Migrations are
 forward-only; never edit an applied one.
 
@@ -166,13 +195,52 @@ POST /api/machines
   "defaultDose": 18, "defaultRatio": 2, "targetTimeMin": 25, "targetTimeMax": 30, "learnedParams": null }
 ```
 
-### Beans, bags, shots [planned — phase 1/2]
+### Beans, bags, shots [implemented]
 
-Same shape as machines: `GET /api/{beans|bags|shots}`, `GET/PATCH/DELETE …/:id`, `POST …`
-with `BeanCreate`/`BagCreate`/`ShotCreate` and `…Update` (already in `packages/shared`).
-Additional filters: `GET /api/bags?beanId=&machineId=`, `GET /api/shots?bagId=&machineId=`
-(ordered by `pulledAt`). Creating a bag/shot with a reference that doesn't exist (for this
-user) → `400 validation_error`.
+Same rules as machines (client ids allowed, `409` on reuse, soft delete, `PATCH` rejects unknown
+keys, every write bumps the sync `seq`), plus **paged lists, newest first**:
+
+| Method & path | Body / query | Success | Errors |
+|---|---|---|---|
+| `GET /api/beans` | `?limit&cursor` | `200 { items: Bean[], nextCursor }` by `createdAt` desc | 400 |
+| `GET /api/bags` | `?beanId&machineId&limit&cursor` | `200 { items: Bag[], nextCursor }` by `createdAt` desc | 400 |
+| `GET /api/shots` | `?bagId&machineId&limit&cursor` | `200 { items: Shot[], nextCursor }` by `pulledAt` desc | 400 |
+| `GET /api/{beans\|bags\|shots}/:id` | – | `200` record | 400 bad id, 404 |
+| `POST /api/{beans\|bags\|shots}` | `BeanCreate` / `BagCreate` / `ShotCreate` | `201` record | 400, 409 |
+| `PATCH /api/{…}/:id` | `BeanUpdate` / `BagUpdate` / `ShotUpdate` | `200` record | 400, 404 |
+| `DELETE /api/{…}/:id` | – | `204` (soft delete) | 400, 404 |
+
+- **Pagination:** `limit` 1–200 (default 50). `nextCursor` is opaque; pass it back as `?cursor=`
+  for the next page; `null` = last page. Keyset-based, so rows created meanwhile don't shift pages.
+  Filters combine with AND. Unknown query params → 400. Deleted records never appear in lists.
+- **Defaults on create:** bean `source: 'manual'`, `tastingNotes: []`, other fields `null`;
+  bag `machineId: null`, `openedAt: now`, `finishedAt: null`; shot `feedbackTags: []`,
+  `pulledAt: now`, other optional fields `null`.
+- **References:** a bag's `beanId`/`machineId` and a shot's `bagId`/`machineId` must be **live**
+  records of this user, on create and when changed by `PATCH`; otherwise
+  `400 validation_error` with `details: [{ path: 'bagId', message: '… does not exist' | '… has been deleted' }]`.
+  (Sync is more lenient: soft-deleted parents are fine there, see §4.)
+- **No cascade:** deleting a bean/bag/machine leaves its bags/shots alone (shot history feeds the
+  model). The UI hides children of deleted parents if it wants to.
+
+```http
+GET /api/shots?bagId=9b2e…&limit=2
+200
+{ "items": [ { "id": "…", "bagId": "9b2e…", "machineId": "6f1c…", "grindSetting": 5, "doseG": 18, "yieldG": 36,
+               "timeS": 28, "feedbackTags": ["great"], "rating": 5, "notes": null, "predictedSetting": 5,
+               "predictedTime": 27.5, "pulledAt": "2026-11-30T07:00:00.000Z", "createdAt": "…", "updatedAt": "…", "deletedAt": null },
+             { … } ],
+  "nextCursor": "MjAyNi0xMS0zMFQwNjo1…" }
+
+POST /api/shots
+{ "bagId": "00000000-0000-4000-8000-00000000dead", "machineId": "6f1c…", "grindSetting": 5, "doseG": 18 }
+400
+{ "error": { "code": "validation_error", "message": "bagId: bagId 0000… does not exist",
+             "details": [ { "path": "bagId", "message": "bagId 0000… does not exist" } ] } }
+```
+
+Typed client: `api.beans|bags|shots.{list(query), get(id), create(body), update(id, patch), delete(id)}`;
+`list` returns `{ items, nextCursor }`.
 
 ### `POST /api/scan` [implemented in mock mode]
 
@@ -234,9 +302,19 @@ POST /api/sync
 200
 { "cursor": "1290", "hasMore": false,
   "accepted": { "machines": ["<id>"…], "beans": [], "bags": [], "shots": [] },
-  "rejected": [ { "entity": "shots", "id": "<id>", "code": "missing_reference", "message": "bagId … does not exist (push bags first)" } ],
+  "rejected": [ { "entity": "shots", "id": "<id>", "code": "missing_reference", "retryable": true,
+                  "message": "bagId … is not on the server yet (push bags first, then retry)" } ],
   "changes":  { "machines": [Machine…], "beans": [Bean…], "bags": [Bag…], "shots": [Shot…] } }
 ```
+
+Rejections carry `retryable` (see `SYNC_REJECTION_CODES` in `packages/shared/src/sync.ts`):
+
+| `code` | `retryable` | Meaning | Client action |
+|---|---|---|---|
+| `validation_error` | false | Invalid record (schema / cross-field rule) | Remove from outbox, flag the record for the user |
+| `forbidden` | false | Id belongs to another account | Remove from outbox, flag |
+| `missing_reference` | **true** | A parent (bean/bag/machine) isn't on the server **yet** | Keep queued; push again after the parent is accepted |
+| `deleted` | false | Record was deleted on the server; deletes win | Remove from outbox; the server tombstone is in `changes`, apply it |
 
 Rules:
 
@@ -246,31 +324,92 @@ Rules:
    `updatedAt` optional and informational). Deleting = pushing the record with `deletedAt` set.
 3. **Last-write-wins by server-received time.** The server upserts each record and sets
    `updatedAt` to the time *it received* the push. Client clocks are never compared. Whatever
-   push arrives last wins, field set and tombstone included (so a stale offline edit pushed
-   after a delete un-deletes the record; acceptable for a single user).
-4. **Idempotent.** Upsert by id: replaying a push (e.g. the response was lost) leaves the same
-   state. Safe to retry any sync.
-5. **Order & references.** The server applies `machines → beans → bags → shots`, so one push
-   can carry a whole new tree. A child whose parent doesn't exist for this user is rejected
-   with `missing_reference`; parents may be soft-deleted.
-6. **Per-record rejection.** Invalid records are listed in `rejected` (`validation_error`,
-   `missing_reference`, `forbidden` for an id owned by another account); the rest of the batch
-   is still applied. The client should drop or flag rejected items, not retry them unchanged.
-   Only envelope errors (bad JSON, bad cursor, > 500 records) fail the whole request.
-7. **Cursor.** Opaque string (currently a decimal sequence number). `null` = pull everything.
+   live version arrives last wins (field set replaced as a whole).
+4. **Deletes win.** A tombstone is final. Pushing a tombstone for a record edited on the server
+   meanwhile deletes it. Pushing a live version of a record that is already deleted on the server
+   is rejected as `deleted` (not retryable) and the server's tombstone is added to `changes` (even
+   when the cursor is already past it), so the client converges. There is no un-delete; create a
+   new record instead. Re-sending a tombstone is a no-op. A tombstone for a record the server
+   never had, whose parent is also unknown, is accepted as a no-op.
+5. **Idempotent.** Upsert by id. Replaying a record whose content equals the server's (e.g. the
+   response was lost) is accepted **without** a write: `updatedAt` and `seq` stay unchanged, so
+   other devices don't re-download it. Safe to retry any sync.
+6. **Order & references.** Within one request the server applies `machines → beans → bags → shots`,
+   whatever the JSON order, so one push can carry a whole new tree. Across requests the client
+   must send parents first (step 2 below). A child whose parent isn't on the server for this user
+   is rejected `missing_reference` with `retryable: true`. Parents may be soft-deleted (the
+   delete may have been made offline before the child was pushed). Within one entity array, a
+   repeated id is applied in array order (the later copy wins).
+7. **Per-record rejection.** Invalid records are listed in `rejected`; the rest of the batch is
+   still applied. Only envelope errors (bad JSON, bad cursor, > 500 records) fail the whole request.
+8. **Cursor.** Opaque string (currently a decimal sequence number). `null` = pull everything.
    Each write takes the next value of a global Postgres sequence; the pull returns rows of this
-   user with `seq > cursor`, ascending, max 500 per response. If `hasMore` is true, sync again
-   at once with the new cursor (and an empty push). Store the cursor only after the response is
-   fully applied locally.
-8. **Pull includes your own push** (with server timestamps) and tombstones. Apply pulled
-   records by id, overwriting local copies, *except* records with unsent local edits that are
-   newer: keep those in the queue; they win when pushed (rule 3).
-9. **Consistency.** Each sync is one transaction holding a per-user advisory lock, as do REST
-   writes, so sequence values become visible in order and a cursor can't skip a late commit.
-10. Limits: ≤ 500 pushed records per request (`413` otherwise; split the queue).
+   user with `seq > cursor`, ascending, max 500 per response, tombstones included. If `hasMore`
+   is true, sync again at once with the new cursor.
+9. **Pull includes your own push** (with server timestamps). Accepted ids are applied to the
+   server *before* the pull, so they come back in `changes` if their `seq` is past the cursor.
+10. **Consistency.** Each sync is one transaction holding a per-user advisory lock, as do REST
+    writes, so sequence values become visible in order and a cursor can't skip a late commit.
+11. **Limits:** ≤ 500 pushed records per request (`413` otherwise; split the outbox).
 
-REST writes (`POST/PATCH/DELETE /api/machines`) bump `seq` too, so other devices see them on
-their next sync.
+### How a client syncs (the algorithm the web app implements)
+
+Local state in IndexedDB:
+
+- **Stores** `machines`, `beans`, `bags`, `shots`: the latest known full record per id (server
+  shape: `Machine`, `Bean`, …, tombstones kept with `deletedAt` set; the UI filters them out).
+- **Outbox**: one entry per dirty record, keyed `entity:id`, `{ entity, id, version, queuedAt }`.
+  `version` is a local counter bumped on every local edit. It holds *ids*, not payloads: the
+  payload sent is always the current local record, so 10 edits offline = 1 push.
+- **Meta**: `cursor` (string \| null; `null` on a fresh device), and a "flagged" list of
+  non-retryable rejections to show the user.
+
+**Local write** (create / edit / delete, online or not): in one IndexedDB transaction, write the
+full record to its store (`deletedAt = now` for a delete; keep the rest of the fields) and upsert
+its outbox entry with `version + 1`. Then trigger a sync if online. A record created and deleted
+before it was ever synced may simply be dropped from both store and outbox.
+
+**Sync run** (on app start, on `online`, after local writes (debounced ~1 s), and periodically
+while open; never two at once: hold a lock, e.g. Web Locks API):
+
+1. Read `cursor`.
+2. **Build a batch**: take outbox entries ordered by entity (`machines`, `beans`, `bags`,
+   `shots`), then by `queuedAt`; take at most **500**. Remember each
+   entry's `version`. For each, read the current record from its store and build
+   `{ …fields, id, deletedAt }` (`createdAt`/`updatedAt` may be left in; `updatedAt` is ignored).
+3. `POST /api/sync { cursor, changes }`. On a network error / 5xx / timeout: stop, keep
+   everything as is, retry later with backoff (the same push is safe to replay, rule 5).
+   On `413`: halve the batch size and retry. On another 4xx: log it, stop, and surface it.
+4. **Settle the outbox** (one IndexedDB transaction with steps 5 and 6):
+   - every id in `accepted`: delete its outbox entry *only if* the entry's `version` still equals
+     the version sent (otherwise the user edited it during the request; it stays queued);
+   - every `rejected` item with `retryable: false`: delete its outbox entry (same version check)
+     and add it to "flagged";
+   - `retryable: true` (`missing_reference`): leave it queued.
+5. **Apply `changes`**: for each record, if the outbox still has an entry for that id, skip it
+   (the local edit is newer and will win when pushed, rule 3); otherwise put it in the store,
+   replacing the local copy (tombstones too). This also applies the server tombstone for
+   `deleted` rejections, since their outbox entries were removed in step 4.
+6. Save `cursor = response.cursor` (only now, in the same transaction as steps 4–5).
+7. **Loop**: if `hasMore` is true, go to step 2 at once (it may carry the next push batch or be
+   empty). Otherwise, if the outbox still has sendable entries *and* this round made progress
+   (something was accepted), go to step 2. Otherwise stop.
+8. A `missing_reference` entry that is still stuck after a run in which its parent is no longer
+   in the outbox (the parent was rejected or never existed) is moved to "flagged".
+
+**Fresh device / reinstall**: `cursor = null`, empty outbox → step 7 loops while `hasMore`,
+500 records per round, until everything (including tombstones) is local.
+
+**Long offline period**: the outbox may hold thousands of entries; step 2 sends them 500 at a
+time, parents first, so `missing_reference` should only appear when a parent itself was rejected.
+
+`apps/api/test/sync-offline.test.ts` contains a ~60-line reference implementation
+(`OfflineClient`) of exactly this algorithm, exercised against the real API for each scenario
+above (fresh device, 1,200-record backlog, dropped response, delete vs edit both ways,
+out-of-order parents).
+
+REST writes (`POST/PATCH/DELETE` on machines, beans, bags and shots) bump `seq` too, so other
+devices see them on their next sync.
 
 ---
 
@@ -311,6 +450,7 @@ import { createApiClient, Machine, MachineCreate, FEEDBACK_TAGS, type Prediction
 
 const api = createApiClient({ baseUrl: import.meta.env.VITE_API_BASE_URL ?? '' });
 const machines = await api.machines.list();
+const { items: shots, nextCursor } = await api.shots.list({ bagId, limit: 20 });
 const result = await api.sync({ cursor, changes: { shots: queued } });
 ```
 
