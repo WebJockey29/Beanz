@@ -1,4 +1,4 @@
-import { expect, test } from '../support/fixtures';
+import { demo, expect, test } from '../support/fixtures';
 
 /**
  * PWA checks against the production build (`vite build` + `vite preview` on :4174).
@@ -25,7 +25,8 @@ test('serves a valid web app manifest linked from the page', async ({ page, requ
 });
 
 test('registers a service worker that activates and controls the page after reload', async ({ page }) => {
-  await page.goto('/');
+  // Phase 1: an empty device opens onboarding, so load the demo fixtures to reach Brew.
+  await page.goto(demo('/'));
   await expect(page.getByTestId('recommendation')).toBeVisible();
   const scope = await page.evaluate(async () => {
     const reg = await Promise.race([
@@ -40,7 +41,7 @@ test('registers a service worker that activates and controls the page after relo
 });
 
 test('app shell loads offline from the service worker cache', async ({ page, context }) => {
-  await page.goto('/');
+  await page.goto(demo('/'));
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.reload();
   await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller), { timeout: 10_000 }).toBe(true);
@@ -48,6 +49,8 @@ test('app shell loads offline from the service worker cache', async ({ page, con
   await page.goto('/history');
   await expect(page.getByRole('heading', { level: 1, name: 'History' })).toBeVisible();
   await expect(page.getByTestId('sync-status')).toHaveAttribute('data-phase', 'offline');
+  // Offline from the cache, the local data is still there (IndexedDB).
+  await expect(page.locator('[data-testid^="shot-row-"]').first()).toBeVisible();
   await context.setOffline(false);
 });
 

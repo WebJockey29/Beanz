@@ -2,6 +2,96 @@
 
 Owner: `e2e-tester`. Newest run first.
 
+## 2026-12-01: Phase 1 round 3: the real app (IndexedDB + sync + model v1.1)
+
+- **Commit:** `963f0ef`, plus the uncommitted e2e changes from this round (`e2e/support/fixtures.ts`, `e2e/web/shell.spec.ts`,
+  new `e2e/web/journeys.spec.ts`, `e2e/a11y/a11y.spec.ts`, `e2e/pwa/pwa.spec.ts`, `e2e/model/model.spec.ts`).
+- **Environment:** Node 22.23.5, npm 10.9.9, preinstalled Chromium at `/opt/pw-browsers/chromium`.
+- **Verdict: FAIL (4 product bugs, tracked as `test.fail()`).** Every layer is green otherwise. The suite exits 0, and each
+  `test.fail()` turns red as soon as its bug is fixed (the signal to remove the marker). Two full e2e runs, identical, no flakes.
+
+### Results by layer
+
+| Layer | Command | Passed | Failed | Expected-fail (bugs) | Notes |
+|---|---|---|---|---|---|
+| Typecheck (workspaces) | `npm run typecheck` | 4/4 | 0 | – | model, shared, api, web |
+| Typecheck (e2e) | `npx tsc -p e2e/tsconfig.json` | ✓ | 0 | – | |
+| Unit: `@beanz/model` | `npm test` | 84 | 0 | – | 7 files |
+| Unit: `@beanz/shared` | 〃 | 17 | 0 | – | 2 files |
+| Unit: `@beanz/api` | 〃 | 52 | 0 | – | 7 files |
+| Unit: `@beanz/web` | 〃 | 20 | 0 | – | 3 files |
+| Unit: legacy | `npm run test:legacy` | 16 | 0 | – | node:test |
+| Build | `npm run build` | ✓ | 0 | – | web: 18 precache entries; api `dist/server.js` (1.2 MB) |
+| E2E `phone`: web shell | `npm run test:e2e` | 60 | 0 | 1 | fixtures via `?seed=demo`; first-run tests on an empty device |
+| E2E `phone`: journeys (new) | 〃 | 9 | 0 | 3 | J1-lite, J2, J3, J4, J7 + the two screenshot issues |
+| E2E `phone`: accessibility | 〃 | 35 | 0 | 0 | axe: no critical violations |
+| E2E `api` | 〃 | 23 | 0 | 0 | shared HTTP server, in-memory PGlite, mock vision |
+| E2E `pwa` | 〃 | 4 | 0 | 0 | now also checks IndexedDB data offline from the SW cache |
+| E2E `legacy` | 〃 | 5 | 0 | 0 | |
+| Model behaviour | 〃 (`model`) | 16 | 0 | 1 | legacy guard (§2) kept; new v1.1 direction/scale/edge checks and the §4.3 guard |
+| **E2E total** | | **152 + 5 expected-fail** | **0** | | 157 tests, ≈80 s wall clock (bug 1 has a UI and a model test) |
+
+**Isolation (new harness).** Every phone test gets a fresh browser context (empty IndexedDB) and a **private API**: the real Hono app
+(`apps/api/src/app.ts`) on its own in-memory PGlite, reached by routing the context's `/api/*` into `app.fetch`. One PGlite per worker,
+truncated before each test (fixture `api` in `e2e/support/fixtures.ts`; it can also attach to a second context, play a dead server
+with `api.down = true`, and query the server directly). One J4 test also runs over the real wire (Vite proxy → :8787) with a unique bean name.
+
+### The 28 failing specs
+
+All were spec assumptions about mock data, not product bugs, except the fold check below: screen tests now load
+the fixtures with `?seed=demo`, onboarding tests start from an empty device with the two Phase 1 presets, the
+"new machine from preset" test uses the Barista Express preset, and the PWA tests seed demo data. No assertion was weakened.
+The URL checks now allow the `?seed=demo` query.
+
+### Failures (product), all tracked as `test.fail()`
+
+| # | Severity | Owner | Test | Repro | Observed / expected |
+|---|---|---|---|---|---|
+| 1 | major | **prediction-model** (with frontend-ux) | `journeys` "a shot logged without a yield still moves the recommendation"; `model` "a shot with time but no yield…" | Fresh device → Barista Express → log a shot with time 19 s, chip Too fast, **yield empty** → Save | The card stays at the first guess ("No history yet…", status `start`). `normalisedShotTime()` (`packages/model/src/engine.ts:236`) returns null when `yieldG` is null, so `predict()` ignores the shot. The new form makes yield optional (legacy required it). Fix: assume dose × ratio when the yield is missing, or require yield in `ShotLogForm`. |
+| 2 | major | **frontend-ux** | `journeys` J4 "a new device that opens "/" first ends up on Brew…" | Device A onboards (synced). New context, same server → open `/` | Redirected to `/welcome` before the first pull, and it stays on "Which grinder do you use?" after the machine has synced down. Continue would add a duplicate machine. Opening `/machines` first works. Fix in `BrewScreen` (wait for the first sync pull before redirecting) or `OnboardingScreen` (leave once a machine exists). |
+| 3 | minor | **frontend-ux** | `journeys` "(a) after one logged shot the badge no longer says First guess" | Barista Express, a bean, log 19 s at grind 4, yield 36, Too fast + Sour | The badge still reads **First guess**. `predict()` is right (status `fast`, `shotsUsed` 1, confidence 0.37), but `confidenceWords()` (`apps/web/src/lib/format.ts:71`) labels by confidence alone (< 0.4 → "First guess"). Use status/shotsUsed for the label (e.g. "Adjusting"). |
+| 4 | minor | **frontend-ux** | `shell` "numeral and recipe are above the fold with a bean in use" | `/?seed=demo` at 375 × 667 | `rec-dose` ends at ≈695 px, below the fold that UX_DESIGN §5.3 requires (bean context bar + new expected-time line). The first run without a bean still fits. |
+
+Test-side observation (not a failure): right after a reload, the sync badge reads "Saved" for a moment before the outbox
+count loads from IndexedDB. Tests wait on the server instead. frontend-ux may want a neutral first state.
+
+### Suspected issues from the manager's screenshot
+
+- **(a) "First guess" after one shot: CONFIRMED** (bug 3; frontend-ux). Not a model problem. A 22 s shot at 5 gives confidence 0.5, which reads "Good starting point", so whether the label changes depends on luck.
+- **(b) 19 s at 4 → 1: REFUTED as a bug.** The shot is 8.5 s fast of the 27.5 s target (t36 = 19 at 36 g). The model reads ≈2.3–2.4 s/step
+  (prior 3 s/step) → ≈3.5 steps → exact ≈0.6 → snapped to 1, within the ±4-step cap. Legacy gives the same 1 (exact 0.5).
+  **Inner-burr advice does appear:** with a medium-roast bean in the UI, it shows right away ("Move the inner burr one step finer, then start
+  again near the middle"), because exact < 0.5. Without a bean (exact 0.57), it shows after the next shot at 1 that still runs fast.
+  That matches MODEL.md §3.2 and legacy. Model tests also cover the dose hint for machines without a second adjustment.
+  Design question for prediction-model/frontend-ux: there is no hint when the recommendation is *at* the finest setting but not past it.
+
+### Model guards
+
+- Legacy (§2) guard unchanged: realistic 2.14 / 88 % / 1.59 / 1.13 / 0.43, identical to the doc.
+- **v1.1 guard (new):** candidate C must stay at or below docs/MODEL.md §4.3 + 0.05 on shots→dial-in, time MAE and both setting MAEs (≤3 rate −0.02), and beat legacy A,
+  on: BE realistic (**2.09**, measured 2.09), BE linear (1.97), BE noisy (2.76), BE inner-burr re-zero (2.16), stepless 0–40 realistic (2.00), and
+  stepped 1–30 realistic (2.02). Every value matched the doc exactly. Runtime ≈3 s.
+
+### Coverage gaps (Phase 2+)
+
+1. **Scan → `/api/scan`** is still simulated client-side. The fixture photo never reaches the server, and 413/415/502 → error view is untested.
+2. **J5 (`beanz.v1` import)**: no endpoint or UI yet.
+3. **REST beans/bags/shots** endpoints have Vitest coverage in `apps/api`, but the `api` e2e project only covers machines, scan and sync. Add HTTP contract specs for them.
+4. **Sync edge cases in the browser:** flagged rejections (`sync-flagged` / `sync-flagged-dismiss` untested end to end), delete-wins across two devices, `hasMore` paging over 500 records, and 413 halving.
+5. **Multi-machine history and learning:** `learnedParams` written by one device and used as the start on another, and per-roast starts after several bags. Not yet asserted in the UI.
+6. **Workers deploy and Neon:** e2e runs only on Node and PGlite.
+7. Carried over: WebKit/iOS not covered; the phone suite runs on the dev server, not the build; there is no keyboard-only journey or 200 % zoom check; and the e2e tsconfig is not in root `typecheck` (CI runs it).
+
+### How to run
+
+```sh
+npm run test:e2e                          # all projects
+npm run test:e2e -- --project=phone       # phone | api | model | pwa | legacy
+npx tsc -p e2e/tsconfig.json
+```
+
+The phone project needs no running API: each test brings its own in-process server. Only the `api` project and the one "real HTTP" J4 test use :8787.
+
 ## 2026-12-01: Phase 0 harness + verification (round 3, final)
 
 - **Commit:** `c95e83f`, plus the uncommitted harness from this round (`e2e/**`, `playwright.config.ts`,

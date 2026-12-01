@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from '../support/fixtures';
+import { demo, expect, test } from '../support/fixtures';
 
 /**
  * Accessibility smoke.
@@ -33,7 +33,7 @@ const PAGES: { name: string; path: string; prepare?: (p: import('@playwright/tes
 for (const pg of PAGES) {
   test.describe(pg.name, () => {
     test.beforeEach(async ({ page }) => {
-      await page.goto(pg.path);
+      await page.goto(demo(pg.path));
       await expect(page.locator('h1').first()).toBeVisible();
       if (pg.prepare) await pg.prepare(page);
     });
@@ -76,7 +76,7 @@ for (const pg of PAGES) {
 test('dark colour scheme also renders without critical axe issues on Brew', async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 375, height: 667 }, colorScheme: 'dark', baseURL: test.info().project.use.baseURL });
   const page = await ctx.newPage();
-  await page.goto('/');
+  await page.goto(demo('/'));
   await expect(page.getByTestId('recommendation')).toBeVisible();
   const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
   const summary = results.violations.map((v) => `${v.impact} ${v.id} (${v.nodes.length})`);
