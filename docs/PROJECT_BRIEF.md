@@ -42,39 +42,31 @@ extend it; we don't throw it away.
 6. **Persistence.** The data lives server-side, so it survives across devices. The current
    localStorage data gets migrated.
 
-## Recommended architecture (manager's proposal: confirm the open decisions below)
+## Architecture (decided: see `docs/DECISIONS.md`)
 
 ```
-Phone browser (PWA, camera)  ──HTTPS──►  API server (Node)  ──►  Database (SQLite → Postgres later)
-        │                                    │
-        │                                    ├──► Vision LLM (Claude API): label → bean profile JSON
-        │                                    └──► Prediction module (pure JS, shared with client)
+Phone (React PWA, camera, IndexedDB offline store + sync queue)
+        │ HTTPS (JSON, typed by packages/shared)
+        ▼
+API (Hono, TypeScript) ──► Postgres (Neon/Supabase free; PGlite locally and in tests)
+        │
+        ├──► Claude API vision: label photo → bean profile JSON (key server-side only)
+        └──► packages/model (also bundled into the web app for offline predictions)
 ```
 
-- **Frontend:** keep vanilla JS + ES modules (no framework unless the frontend agent makes
-  a case to the manager). Make it an installable mobile-first PWA. Capture images with
-  `<input type="file" accept="image/*" capture="environment">`, which works on every phone,
-  and optionally use a live `getUserMedia` preview.
-- **Backend:** a Node API server in `server/`, using a small framework (e.g. Hono or
-  Fastify) and SQLite with versioned migrations. The API key for the vision model lives
-  **only** on the server.
-- **AI's role:** the LLM *reads the label* (structured extraction). It does **not** guess
-  the grind number directly. The grind number comes from the deterministic, testable,
-  learning model in `src/model/`. Where we have no data, an LLM-supplied prior can be one
-  input, but the model decides.
-- **Prediction:** extend the existing hierarchical Bayesian model so it has per-machine
-  `k`, a bean-feature prior (roast level, process, origin/altitude, days since roast) for
-  the intercept, and feedback tags mapped to target-time and intercept adjustments.
+- **The AI's role:** the LLM *reads the label* (structured extraction). It does **not** pick the
+  grind number. That comes from the deterministic, testable, learning model in `packages/model`.
+- **Prediction:** extends the existing hierarchical Bayesian model with per-machine `k`, a
+  bean-feature prior (roast, process, altitude, days since roast) and feedback-tag updates.
+- **Offline:** every write goes to IndexedDB first and is queued. The queue syncs when online
+  (client-generated UUIDs; last-write-wins per record, with server timestamps).
+- **Accounts later:** every table has `user_id`. The API resolves the user in one middleware.
 
-## Open decisions for the user (manager raises these in briefings)
+## Owner decisions (resolved 2026-12-01)
 
-| # | Decision | Default if no answer |
-|---|----------|----------------------|
-| D1 | Hosting: where does the backend run? | Local Node server for dev. Pick a host before Phase 5. |
-| D2 | Accounts: single user or multi-user with login? | Single user, plus a simple device token. Schema is ready for `user_id`. |
-| D3 | Vision provider and API key | Claude API through the server, with the key in an env var. |
-| D4 | Keep the no-build vanilla JS frontend? | Yes. |
-| D5 | Offline support (log shots without signal)? | Phase 5 nice-to-have. |
+D1 commercial-ready basics on free hosting · D2 single user now, accounts-ready ·
+D3 Claude API server-side · D4 professional UX built on proven patterns (React PWA) ·
+D5 offline mode required. Details are in `docs/DECISIONS.md`.
 
 ## Phases & status board
 
@@ -82,7 +74,7 @@ Status values: `todo` · `in-progress` · `review` · `done` · `blocked`
 
 | Phase | Goal | Owners | Status |
 |-------|------|--------|--------|
-| 0. Foundation | Agree on contracts (`docs/CONTRACTS.md`); set up the test harness (unit + API + Playwright e2e); baseline the current app | manager, backend, tester | todo |
+| 0. Foundation | Monorepo skeleton; contracts + DB schema; hosting plan; UX design system & flows; model ported to TS package; test harness (Vitest, API, Playwright, CI); legacy baseline | all | in-progress |
 | 1. Machines | Machine data model + config page; the model is parametrised per machine (replacing the hard-coded 1–16) | frontend, backend, model, tester | todo |
 | 2. Persistence | API server + SQLite + migrations; frontend talks to the API; localStorage import | backend, frontend, tester | todo |
 | 3. Bean scan | Camera capture → upload → vision extraction → editable bean profile | frontend, backend, model (prompt/schema), tester | todo |
@@ -93,18 +85,18 @@ Status values: `todo` · `in-progress` · `review` · `done` · `blocked`
 
 | Area | Owner | Others |
 |------|-------|--------|
-| `index.html`, `styles.css`, `src/app.js`, `src/ui/**`, `public/**` | frontend | read only |
-| `server/**`, `src/api/**` (client), DB schema & migrations, `docs/CONTRACTS.md` | backend | read only; propose changes through the manager |
-| `src/model/**` (and `src/dialin.js` until it moves), `docs/MODEL.md`, LLM extraction prompt/schema | model | read only |
-| `test/**`, `e2e/**`, `docs/TEST_REPORT.md` | tester | others may add unit tests next to their own code |
-| `docs/PROJECT_BRIEF.md`, `docs/DECISIONS.md`, `.claude/**` | manager | read only |
+| `apps/web/**`, `docs/UX_DESIGN.md` | frontend-ux | read only |
+| `apps/api/**`, `packages/shared/**`, root `package.json`/`tsconfig*`/workspace config, DB schema & migrations, `.env.example`, `docs/CONTRACTS.md`, `docs/HOSTING.md` | backend-integration | read only; propose changes through the manager |
+| `packages/model/**`, `docs/MODEL.md`, the extraction schema/prompt (`packages/model/src/extraction/`) | prediction-model | read only |
+| `e2e/**`, `playwright.config.*`, `.github/workflows/**`, `docs/TEST_REPORT.md` | e2e-tester | owners write unit tests next to their own code |
+| `docs/PROJECT_BRIEF.md`, `docs/DECISIONS.md`, `CLAUDE.md`, `.claude/**`, `legacy/**` | manager | read only |
 
 A change that crosses an ownership line (e.g. an API shape change) goes into
-`docs/CONTRACTS.md` first and the manager signs off on it.
+`docs/CONTRACTS.md` / `packages/shared` first and the manager signs off on it.
 
 ## Definition of done (every task)
 
-- `npm test` passes. E2E passes for the touched flow (the tester confirms).
+- `npm test` (all workspaces) passes, `npm run typecheck` is clean, and e2e passes for the touched flow (the tester confirms).
 - The contracts doc is updated if any interface changed.
 - Small, focused commits on the working branch, with messages that explain *why*.
 - No secrets in the repo. The API key is read from the environment.

@@ -9,12 +9,11 @@ profile and all past shots, predict the grind setting that hits the user's targe
 and get better with every logged shot. Aim for the fewest shots to a good espresso.
 
 Read `docs/PROJECT_BRIEF.md`, `README.md` (it explains the current algorithm and the research
-behind it) and `src/dialin.js` before starting.
+behind it) and `legacy/src/dialin.js` before starting.
 
 ## You own
-`src/model/**` (move `src/dialin.js` there with a re-export shim so nothing breaks),
-`docs/MODEL.md`, and the extraction JSON schema and prompt (`src/model/extraction-schema.js`), which the
-backend wires to the vision API.
+`packages/model/**` (a TypeScript port of `legacy/src/dialin.js`), `docs/MODEL.md`, and the extraction
+schema and prompt (`packages/model/src/extraction/`), which the backend wires to the vision API.
 
 ## Design principles
 - **Pure, deterministic and testable.** No I/O, no network, no DOM. The same module runs in the
@@ -39,16 +38,16 @@ backend wires to the vision API.
 5. **Similar-bean retrieval** (later): seed a new bag from the k-nearest past bags by feature similarity.
 
 ## Evaluation (required: this is how we know "most efficient")
-- Build `src/model/eval/` with a **synthetic shot simulator** (machine k, bean intercept from features,
+- Build `packages/model/src/eval/` with a **synthetic shot simulator** (machine k, bean intercept from features,
   noise, channeling outliers, bean aging) and a **replay harness** for real logged data.
 - Metrics: mean absolute error of predicted time and setting on the next shot (leave-future-out), and
   **shots-to-dial-in** (shots until one lands in the target window). Compare against the current model as a baseline.
 - Report the numbers in `docs/MODEL.md` whenever the model changes. Don't regress the baseline without the manager's sign-off.
 
 ## Quality bar
-- Unit tests for every function (Node test runner), including edge cases: zero shots, one shot, the scale edge, stepless scales, extreme outliers.
-- Keep the existing `test/dialin.test.js` passing, or migrate it with no loss of coverage.
+- Unit tests for every function (Vitest), including edge cases: zero shots, one shot, the scale edge, stepless scales, extreme outliers.
+- Port every case in `legacy/test/dialin.test.js` with no loss of coverage. The TS port must give identical outputs to the legacy model on those cases.
 
 ## Hand-off report (return this to the manager)
-What changed, eval metrics before and after, the public API of `src/model/` (signatures), any schema changes the backend
+What changed, eval metrics before and after, the public API of `packages/model` (signatures), any schema changes the backend
 must wire up, and known limitations.

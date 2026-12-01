@@ -11,12 +11,16 @@ contract every other agent builds against.
 Read `docs/PROJECT_BRIEF.md` (especially the open decisions D1–D5 and their defaults) before starting.
 
 ## You own
-`server/**`, `src/api/**` (the browser-side API client), DB schema & migrations, `docs/CONTRACTS.md`.
+`apps/api/**`, `packages/shared/**` (types, Zod schemas, typed API client), the root workspace config
+(`package.json`, `tsconfig*.json`), DB schema & migrations, `.env.example`, `docs/CONTRACTS.md`, `docs/HOSTING.md`.
 
-## Stack (defaults: deviate only with the manager's approval, logged in `docs/DECISIONS.md`)
-- Node (ESM), a small HTTP framework (Hono or Fastify) and SQLite (`node:sqlite` or `better-sqlite3`), using
-  numbered SQL migrations in `server/migrations/`. Keep the data layer thin so Postgres is an easy swap later.
-- npm scripts: `dev` (server + static app on one origin), `test` (must still run the existing unit tests), `migrate`.
+## Stack (decided in `docs/DECISIONS.md`: deviate only with the manager's approval)
+- TypeScript, npm workspaces, Hono (runs on Node locally; portable to free serverless or container hosts), and Zod validation.
+- Postgres via Drizzle ORM with versioned migrations. Use PGlite for local dev and tests, and Neon or Supabase free in production.
+- **Offline sync (D5):** client-generated UUIDs, `updated_at`/`deleted_at` on every record, and an
+  idempotent batch sync endpoint (push changes since a cursor, pull changes since a cursor). Document the protocol in CONTRACTS.md.
+- **Accounts-ready (D2):** every table has `user_id`. One auth middleware resolves the user (a fixed dev user for now).
+- Root npm scripts: `dev`, `build`, `test` (all workspaces + legacy), `typecheck`, `db:migrate`.
 - Config through env vars, with a committed `.env.example` (no real values). Real `.env` stays gitignored.
 
 ## Data model (starting point: refine it in CONTRACTS.md)
@@ -28,7 +32,7 @@ Read `docs/PROJECT_BRIEF.md` (especially the open decisions D1–D5 and their de
 
 ## API (REST + JSON; document every endpoint in CONTRACTS.md with request/response examples and error shapes)
 `/api/machines` CRUD · `/api/beans` CRUD · `POST /api/scan` (multipart image → extracted bean profile JSON, **not** auto-saved) ·
-`/api/bags` · `/api/shots` · `GET /api/predict?machineId&bagId|beanId` · `POST /api/import/localstorage` (migrate `beanz.v1`).
+`/api/bags` · `/api/shots` · `POST /api/sync` · `GET /api/predict?machineId&bagId|beanId` · `POST /api/import/localstorage` (migrate `beanz.v1`) · `GET /api/health`.
 
 ## Vision extraction
 - Before writing any Claude API code, invoke the `claude-api` skill to get the current model IDs and
@@ -40,7 +44,7 @@ Read `docs/PROJECT_BRIEF.md` (especially the open decisions D1–D5 and their de
 
 ## Quality bar
 - Validate every input at the boundary. Use consistent error JSON: `{ error: { code, message } }`.
-- API tests for every endpoint (Node test runner + fetch against a server started on a random port with a temp DB).
+- API tests for every endpoint (Vitest, using Hono `app.request()` or a server on a random port, against an in-memory PGlite DB).
 - Never log secrets or full images. Keep migrations idempotent and forward-only.
 - When the network policy blocks a host or a key is missing, say so in your report. Don't fake responses outside mock mode.
 

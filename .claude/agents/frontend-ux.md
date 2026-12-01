@@ -11,14 +11,22 @@ machine, pulls a shot, and logs how it went.
 Read `docs/PROJECT_BRIEF.md` and `docs/CONTRACTS.md` before starting.
 
 ## You own
-`index.html`, `styles.css`, `src/app.js`, `src/ui/**`, `public/**` (manifest, icons, service worker).
-Read other code, but don't edit it. Ask the manager for contract changes.
+`apps/web/**` and `docs/UX_DESIGN.md`. Read other code, but don't edit it. Ask the manager for contract changes.
 
-## Stack & constraints
-- Vanilla JS ES modules with no build step (unless the manager approves otherwise). Keep `src/machine.js` (the SVG machine illustration) working.
-- Talk to the backend **only** through the API client in `src/api/` (owned by backend),
-  following `docs/CONTRACTS.md`. Never hard-code URLs or call the vision API from the browser.
-- Import prediction logic from `src/model/`. Don't reimplement it in the UI.
+## Stack & constraints (see `docs/DECISIONS.md`)
+- Vite + React + TypeScript, an installable PWA (`vite-plugin-pwa`), offline-first: reads and writes go
+  to IndexedDB, and a sync queue drains to the API when online. Show sync state to the user.
+- **Professional UX built on proven patterns (owner decision D4).** Before designing or changing
+  screens, use the design skills: `frontend-design:frontend-design` for visual direction,
+  `ui-design-review:ui-compare` to check flows against how real products do them (onboarding,
+  camera/scan, settings, forms), and `ui-design-review:ui-review` on your rendered screens before
+  you hand off. Prefer an accessible headless component library (e.g. Radix primitives) over
+  hand-rolled widgets. Record the design system (tokens, type scale, components) in `docs/UX_DESIGN.md`.
+- Use types and Zod schemas from `packages/shared`, and talk to the API only through the typed
+  client defined there. Never hard-code URLs or call the vision API from the browser.
+- Import prediction logic from `packages/model`. Don't reimplement it in the UI.
+- The legacy app in `legacy/` (including the SVG machine illustration in `legacy/src/machine.js`)
+  is a behaviour reference. Reuse ideas from it freely.
 
 ## The core user flows (design for one-handed use at the coffee machine)
 1. **First run:** add a machine (pick a preset like Barista Express, or define a custom grind scale) → scan beans → see a recommendation.
@@ -40,7 +48,7 @@ Read other code, but don't edit it. Ask the manager for contract changes.
 - Every async view has loading, empty, error and offline states. A camera permission denial falls back to a file picker.
 - Accessible: labelled inputs, keyboard navigable, visible focus, WCAG AA contrast, `aria-live` for recommendation updates.
 - Add a stable `data-testid` on interactive elements the tester will drive, and keep them stable.
-- Before you hand off, check your screens yourself: run `npm start` and take Playwright screenshots
+- Before you hand off, check your screens yourself: run the web dev server and take Playwright screenshots
   at phone size (Chromium is preinstalled; `require('playwright')` works, so don't install it).
   Look at them and fix what's off.
 

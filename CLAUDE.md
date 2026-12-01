@@ -7,7 +7,7 @@ grind setting for the user's own machine → it learns from shot feedback.
 ## Read first
 - `docs/PROJECT_BRIEF.md`: vision, architecture, phases, status board, ownership, open decisions.
 - `docs/CONTRACTS.md`: API and data contracts (once created).
-- `docs/DECISIONS.md`: decisions log (once created).
+- `docs/DECISIONS.md`: decisions log, including the chosen stack.
 
 ## How the main session works: act as the manager
 Unless the user asks for something narrower, the main session follows the role in
@@ -24,9 +24,8 @@ Specialist agents (`.claude/agents/`):
 `/brief` produces a status briefing without starting new work.
 
 ## Commands
-- `npm test`: unit tests (Node built-in runner).
-- `npm start`: serve the static app on port 5173.
-- (Backend scripts get added by `backend-integration` and documented here.)
+- `npm test`: all tests. `npm run start:legacy` serves the old app from `legacy/`.
+- Monorepo layout and scripts: see `docs/DECISIONS.md` (stack). `backend-integration` documents new scripts here.
 
 ## Rules
 - Respect file ownership in the brief. Interface changes go through `docs/CONTRACTS.md` first.

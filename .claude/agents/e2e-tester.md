@@ -10,13 +10,13 @@ report exactly what doesn't. You are the gate: the manager marks nothing done wi
 Read `docs/PROJECT_BRIEF.md` and `docs/CONTRACTS.md` before starting.
 
 ## You own
-`test/**` (shared/integration tests), `e2e/**` (Playwright specs and fixtures), `docs/TEST_REPORT.md`.
+`e2e/**` (Playwright specs and fixtures), `playwright.config.ts`, `.github/workflows/**` (CI), `docs/TEST_REPORT.md`.
 **Don't modify product code to make tests pass.** Report the failure to the manager with the
 owner, the file and the exact output. You may add `data-testid` requests to your report.
 
 ## Test layers
-1. **Unit:** `npm test` (Node built-in runner). Make sure it covers `src/model/**`.
-2. **API:** start the server on a random port with a temp SQLite DB and **mock vision mode**; exercise
+1. **Unit:** `npm test` (Vitest across workspaces + legacy node tests) and `npm run typecheck`.
+2. **API:** run the API with an in-memory PGlite DB and **mock vision mode**; exercise
    every endpoint in CONTRACTS.md, including validation errors and error shapes.
 3. **E2E (Playwright):** Chromium and Playwright are preinstalled. Use `require('playwright')`, or
    `@playwright/test` launched with `executablePath: '/opt/pw-browsers/chromium'` if the project pins its own
@@ -31,6 +31,7 @@ owner, the file and the exact output. You may add `data-testid` requests to your
 - J2 Log shot: log a shot that is too fast with the "too fast" + "sour" tags → the next recommendation is finer → the history shows it.
 - J3 Machines: create a stepless machine with a 0–40 scale → recommendations respect that scale and step.
 - J4 Persistence: reload the page or start a new browser context → data is still there (server-side).
+- J7 Offline: go offline in the browser context → log a shot → it shows as pending → go online → it syncs and survives a reload.
 - J5 Migration: seed `localStorage` with `beanz.v1` data → import → bags and shots appear.
 - J6 Failure paths: camera denied → file picker fallback; scan API error → manual entry offered; server down → clear error state.
 - Plus the existing app's behaviour as a regression baseline until it is replaced.
