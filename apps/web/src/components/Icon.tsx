@@ -17,6 +17,7 @@ const paths = {
   pencil: 'M4 20h4L19 9l-4-4L4 16v4Zm9-13 4 4',
   image: 'M4 5h16v14H4V5Zm0 11 5-5 4 4 2-2 5 5M15 9.5a1 1 0 1 0 0-.01',
   trash: 'M5 7h14M10 7V4h4v3m-7 0 1 13h8l1-13',
+  key: 'M15 13a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9Zm-3.2-1.3L4 19.5V21h3v-2h2v-2h2l1.6-1.6M16.5 8.5h.01',
 } as const;
 
 export type IconName = keyof typeof paths;

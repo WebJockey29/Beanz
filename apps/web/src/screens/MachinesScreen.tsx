@@ -1,11 +1,12 @@
 import { Link, useNavigate } from 'react-router';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Icon } from '../components/Icon';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { EmptyState, ErrorState, Skeleton } from '../components/States';
 import { useViewState } from '../lib/demo';
 import { scaleSummary } from '../lib/format';
 import { useToast } from '../lib/toast';
-import { useActions, useBrewContext } from '../data/store';
+import { useAccess, useActions, useBrewContext } from '../data/store';
 
 export function MachinesScreen() {
   const forced = useViewState();
@@ -74,6 +75,56 @@ export function MachinesScreen() {
           })}
         </ul>
       )}
+      <DeviceSettings />
     </>
+  );
+}
+
+/** This device: the access code that lets it sync (CONTRACTS §5). */
+function DeviceSettings() {
+  const access = useAccess();
+  const actions = useActions();
+  const toast = useToast();
+  const status = access.required
+    ? { title: access.hasCode ? 'Code not accepted' : 'Code needed', sub: 'Syncing is paused. Your changes stay on this phone.' }
+    : access.hasCode
+      ? { title: 'Saved on this phone', sub: 'This phone syncs with your Beanz server.' }
+      : { title: 'No code saved', sub: 'Not needed on a local test server. Beanz asks if your server wants one.' };
+  return (
+    <section className="group device-settings" aria-labelledby="device-settings-title" data-testid="settings-access">
+      <h2 id="device-settings-title" className="group__title">
+        This device
+      </h2>
+      <div className="device-settings__row">
+        <div className="list__main">
+          <span className="list__title">Access code</span>
+          <span className="list__sub" data-testid="settings-access-status" data-state={access.required ? 'required' : access.hasCode ? 'saved' : 'none'}>
+            {status.title}. {status.sub}
+          </span>
+        </div>
+      </div>
+      <div className="device-settings__actions">
+        <button type="button" className="button button--secondary button--sm" onClick={actions.openAccessSheet} data-testid="settings-access-change">
+          {access.hasCode ? 'Change code' : 'Enter code'}
+        </button>
+        {access.hasCode && (
+          <ConfirmDialog
+            testid="settings-access-forget-dialog"
+            title="Forget the access code?"
+            body="This phone stops syncing until you enter the code again. Nothing on the phone is deleted."
+            confirmLabel="Forget code"
+            onConfirm={() => {
+              actions.forgetAccessCode();
+              toast.show({ message: 'Access code forgotten' });
+            }}
+            trigger={
+              <button type="button" className="button button--danger-quiet button--sm" data-testid="settings-access-forget">
+                Forget code
+              </button>
+            }
+          />
+        )}
+      </div>
+    </section>
   );
 }

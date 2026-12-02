@@ -1,10 +1,18 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { createApiClient, type Bag, type Bean, type BeanCreate, type Machine, type MachineFields, type Shot } from '@beanz/shared';
-import { relearn } from './brew';
+import type { Bag, Bean, BeanCreate, Machine, MachineFields, Shot } from '@beanz/shared';
+import { hasAccessToken, setAccessToken as saveAccessToken } from '../lib/access';
 import { getMeta, openBeanzDb, setMeta, type Db, type FlaggedRejection, type MetaValues } from './db';
-import { createBean, createMachine, createShot, deleteRecord, openBag, updateMachine, type ShotInputFields } from './repo';
-import { seedDemo } from './seed';
-import { SyncEngine, SyncScheduler, type SchedulerState } from './sync-engine';
+import type { ShotInputFields } from './repo';
+import type { SchedulerState, SyncScheduler } from './sync-engine';
+
+/*
+ * Code-splitting: everything that needs `@beanz/shared` at runtime (zod schemas, the typed API
+ * client), the sync engine and `@beanz/model` loads on demand, so the entry chunk is React, the
+ * router, IndexedDB access and the shell. The sync engine is requested on mount, in parallel
+ * with the first screen.
+ */
+const loadRepo = () => import('./repo');
+const loadSync = () => Promise.all([import('./sync-engine'), import('./api')]);
 
 /**
  * App-wide data: an in-memory snapshot of the IndexedDB store (live records only), reloaded
@@ -85,17 +93,25 @@ export type DataActions = {
   skipOnboarding: () => Promise<void>;
   dismissFlagged: () => Promise<void>;
   syncNow: () => Promise<void>;
+  /** Check a code against the server, save it on success and resume syncing. */
+  saveAccessCode: (code: string) => Promise<import('./api').AccessCheck>;
+  forgetAccessCode: () => void;
+  openAccessSheet: () => void;
+  closeAccessSheet: () => void;
 };
 
-type Ctx = { data: Snapshot; actions: DataActions; sync: SchedulerState };
+/** Access code state (CONTRACTS §5): `required` = the server answered 401. */
+export type AccessState = { hasCode: boolean; required: boolean; sheetOpen: boolean };
+
+type Ctx = { data: Snapshot; actions: DataActions; sync: SchedulerState; access: AccessState };
 
 const DataContext = createContext<Ctx | null>(null);
 
-export const apiClient = createApiClient({ baseUrl: (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '' });
-
 export function DataProvider({ children, dbName }: { children: ReactNode; dbName?: string }) {
   const [data, setData] = useState<Snapshot>(EMPTY);
-  const [sync, setSync] = useState<SchedulerState>({ running: false, lastError: null, lastSyncedAt: null });
+  const [sync, setSync] = useState<SchedulerState>({ running: false, lastError: null, lastSyncedAt: null, authRequired: false });
+  const [hasCode, setHasCode] = useState(hasAccessToken);
+  const [sheetOpen, setSheetOpen] = useState(false);
   const dbRef = useRef<Promise<Db> | null>(null);
   const schedRef = useRef<SyncScheduler | null>(null);
   const demoRef = useRef(false);
@@ -128,14 +144,20 @@ export function DataProvider({ children, dbName }: { children: ReactNode; dbName
     (async () => {
       try {
         const db = await dbP;
-        if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('seed') === 'demo') await seedDemo(db);
+        if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('seed') === 'demo') await (await import('./seed')).seedDemo(db);
         if (cancelled) return;
         await reload();
+        const [{ SyncEngine, SyncScheduler }, { apiClient }] = await loadSync();
+        if (cancelled) return;
         const engine = new SyncEngine(db, apiClient, { onApplied: () => void reload() });
         sched = new SyncScheduler(engine, { enabled: () => !demoRef.current });
         schedRef.current = sched;
+        let wasBlocked = false;
         unsub = sched.subscribe((s) => {
           setSync(s);
+          // A fresh 401: open the access code sheet once (it stays reachable from the badge and Machines).
+          if (s.authRequired && !wasBlocked) setSheetOpen(true);
+          wasBlocked = s.authRequired;
           if (!s.running) settle(); // the first run finished, ok or not
           void reload(); // pending count changes when a run settles
         });
@@ -167,7 +189,7 @@ export function DataProvider({ children, dbName }: { children: ReactNode; dbName
     const currentBagFor = async (d: Db, machineId: string, beanId: string) => {
       const bags = (await d.getAll('bags')).filter((b) => !b.deletedAt && b.beanId === beanId && b.machineId === machineId && !b.finishedAt);
       bags.sort(byCreated);
-      return bags.at(-1) ?? (await openBag(d, beanId, machineId));
+      return bags.at(-1) ?? (await (await loadRepo()).openBag(d, beanId, machineId));
     };
     const setCurrent = async (d: Db, machineId: string, bagId: string) => {
       const map = await getMeta(d, 'currentBags');
@@ -176,18 +198,21 @@ export function DataProvider({ children, dbName }: { children: ReactNode; dbName
     return {
       async addMachine(fields, opts) {
         const d = await db();
+        const { createMachine } = await loadRepo();
         const m = await createMachine(d, fields, crypto.randomUUID());
         if (opts?.activate || !(await getMeta(d, 'activeMachineId'))) await setMeta(d, 'activeMachineId', m.id);
         await after();
         return m;
       },
       async saveMachine(id, fields) {
+        const { updateMachine } = await loadRepo();
         const m = await updateMachine(await db(), id, fields);
         await after();
         return m;
       },
       async removeMachine(id) {
         const d = await db();
+        const { deleteRecord } = await loadRepo();
         await deleteRecord(d, 'machines', id);
         if ((await getMeta(d, 'activeMachineId')) === id) {
           const next = (await d.getAll('machines')).filter((m) => !m.deletedAt).sort(byCreated)[0];
@@ -201,6 +226,7 @@ export function DataProvider({ children, dbName }: { children: ReactNode; dbName
       },
       async addBean(fields) {
         const d = await db();
+        const { createBean, openBag } = await loadRepo();
         const bean = await createBean(d, fields);
         const machineId = await getMeta(d, 'activeMachineId');
         const bag = await openBag(d, bean.id, machineId);
@@ -219,12 +245,14 @@ export function DataProvider({ children, dbName }: { children: ReactNode; dbName
       },
       async logShot(fields) {
         const d = await db();
+        const { createShot, updateMachine } = await loadRepo();
         const shot = await createShot(d, fields);
         // Refresh the machine's learned params cache (MODEL.md §3.6) so other devices start from it.
         try {
           const machine = await d.get('machines', fields.machineId);
           if (machine && !machine.deletedAt) {
             const all = { bags: await d.getAll('bags'), beans: await d.getAll('beans'), shots: await d.getAll('shots') };
+            const { relearn } = await import('./brew');
             await updateMachine(d, machine.id, { learnedParams: relearn(machine, all) });
           }
         } catch {
@@ -234,6 +262,7 @@ export function DataProvider({ children, dbName }: { children: ReactNode; dbName
         return shot;
       },
       async removeShot(id) {
+        const { deleteRecord } = await loadRepo();
         await deleteRecord(await db(), 'shots', id);
         await after();
       },
@@ -248,10 +277,27 @@ export function DataProvider({ children, dbName }: { children: ReactNode; dbName
       async syncNow() {
         await schedRef.current?.now();
       },
+      async saveAccessCode(code) {
+        const { checkAccessCode } = await import('./api');
+        const result = await checkAccessCode(code);
+        if (!result.ok) return result;
+        saveAccessToken(code);
+        setHasCode(true);
+        setSheetOpen(false);
+        void schedRef.current?.resume();
+        return result;
+      },
+      forgetAccessCode() {
+        saveAccessToken(null);
+        setHasCode(false);
+      },
+      openAccessSheet: () => setSheetOpen(true),
+      closeAccessSheet: () => setSheetOpen(false),
     };
   }, [reload]);
 
-  const value = useMemo(() => ({ data, actions, sync }), [data, actions, sync]);
+  const access = useMemo<AccessState>(() => ({ hasCode, required: sync.authRequired, sheetOpen }), [hasCode, sync.authRequired, sheetOpen]);
+  const value = useMemo(() => ({ data, actions, sync, access }), [data, actions, sync, access]);
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>;
 }
 
@@ -264,6 +310,7 @@ function useCtx() {
 export const useData = () => useCtx().data;
 export const useActions = () => useCtx().actions;
 export const useSyncState = () => useCtx().sync;
+export const useAccess = () => useCtx().access;
 /** For components rendered both inside and outside the provider (e.g. tests). */
 export const useOptionalData = () => useContext(DataContext);
 

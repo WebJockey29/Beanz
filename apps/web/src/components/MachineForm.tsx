@@ -61,6 +61,8 @@ export function MachineForm({ initial, submitLabel, onSubmit, footer }: Props) {
       defaultRatio: num(ratio),
       targetTimeMin: num(tMin),
       targetTimeMax: num(tMax),
+      // Carried through from a preset (the server merges offline duplicates by presetId).
+      presetId: d.presetId ?? null,
     };
     const parsed = MachineCreate.safeParse(candidate);
     if (parsed.success) {

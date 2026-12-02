@@ -231,6 +231,12 @@ lowest, highest, set to) · *Shot defaults* (dose, ratio with computed "36 g out
 States: loading, empty ("No machines yet" → Add a machine), error, deleted-elsewhere ("This machine
 was deleted"). Offline: edits save locally and queue.
 
+**This device** (below the list, `settings-access`): the access code's state ("Saved on this
+phone" / "No code saved" / "Code needed", `settings-access-status[data-state=saved|none|required]`),
+**Enter code / Change code** (`settings-access-change`, opens the sheet) and **Forget code**
+(`settings-access-forget`, confirmed in `settings-access-forget-dialog`). Machines created from a
+preset keep `presetId` through the form (needed for the server's duplicate-machine merge).
+
 ### 5.6 History (`/history`)
 
 Machine switcher (segmented) · **"Predictions are within ±0.7 s now"** with "Down from ±6.2 s on
@@ -253,6 +259,23 @@ States: loading, empty per machine ("No shots on the Niche Zero yet" → Go to B
   install says "Beanz now works offline."
 - Sync rejections that aren't retryable (and children whose parent never synced) are "flagged":
   error badge plus a dismissible notice on Brew (`sync-flagged`, `sync-flagged-dismiss`), never a modal.
+- **Access code (Phase 2, CONTRACTS §5).** Stored in `localStorage['beanz.accessToken']`; a
+  one-time `/#token=…` link is saved and stripped on start (`src/lib/access.ts`). Every request sends
+  `Authorization: Bearer`. On a 401 the scheduler pauses (no backoff, outbox kept), the badge turns
+  into an amber **Enter code** button (`sync-status[data-phase=locked]`) and the **access code sheet**
+  opens once (`access-sheet`): key mark, one-line why, a password-type field (so iOS password
+  autofill offers the saved code) with **Show** (`access-show`), **Paste from clipboard**
+  (`access-paste`, only where the Clipboard API exists), **Save and sync** (`access-save`, shows
+  "Checking code…") and **Not now** (`access-cancel`). Pasted text is trimmed and a whole setup link
+  is accepted. The code is checked before saving: `GET /api/health` (no token) separates "offline"
+  from "wrong code", then `GET /api/machines` with the candidate. Errors in place
+  (`access-error[data-reason=invalid|offline|server]`). Dev/test (`AUTH_MODE=dev`) never shows it.
+- **Duplicate machine merge.** A pulled machine tombstone with `mergedIntoId` re-points the active
+  machine, the current-bag entry and local bags/shots to the surviving machine in the same
+  transaction as the pull (`repointMachine`), then the tombstone hides the duplicate.
+- **Code-splitting.** Routes are lazy chunks; the typed client, zod, the sync engine, repo and
+  `@beanz/model` load on demand. Entry ≈ 282 kB (92 kB gzip) vs 522 kB (163 kB gzip) before.
+  All chunks are precached by the service worker and prefetched on idle.
 - **Engine** (`src/data/sync-engine.ts`) implements CONTRACTS §4 exactly: outbox of ids + versions,
   parents-first ≤500 batches, version-guarded settle, pulled records skipped while the outbox holds
   the id, cursor saved in the same transaction, loop on hasMore/progress, Web Locks + in-tab

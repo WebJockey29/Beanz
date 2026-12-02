@@ -1569,3 +1569,85 @@
   font-size: var(--text-sm);
   color: var(--color-ink-muted);
 }
+
+/* ───────────── Access code sheet & device settings ───────────── */
+
+.sync-badge--action {
+  position: relative;
+  border: 0;
+  cursor: pointer;
+}
+
+/* 32 px pill, 44 px hit area. */
+.sync-badge--action::after {
+  content: '';
+  position: absolute;
+  inset: -6px -2px;
+}
+
+.access-sheet {
+  max-height: calc(100dvh - var(--space-6));
+  overflow-y: auto;
+}
+
+.access-sheet__mark {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  margin-bottom: var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-ink);
+}
+
+.access-sheet__form {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-5);
+}
+
+.access-sheet__control input {
+  padding-right: 72px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+.access-sheet__toggle {
+  position: absolute;
+  right: 4px;
+  min-width: 60px;
+  min-height: 40px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-ink-muted);
+  font-size: var(--text-sm);
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.access-sheet__actions {
+  margin-top: var(--space-2);
+}
+
+.access-sheet__foot {
+  margin-top: var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--color-ink-muted);
+  text-align: center;
+}
+
+.device-settings__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 64px;
+}
+
+.device-settings__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
