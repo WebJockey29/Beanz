@@ -10,3 +10,4 @@ export * from './scale';
 export * from './feedback';
 export * from './bean-prior';
 export * from './engine';
+export * from './extraction';
