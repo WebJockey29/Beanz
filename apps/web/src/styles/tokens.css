@@ -1,0 +1,142 @@
+/*
+ * Beanz design tokens. Documented in docs/UX_DESIGN.md §3.
+ * Direction: "instrument panel". Porcelain + espresso-green ink, monochrome,
+ * with one crema accent reserved for the grind needle and range.
+ */
+:root {
+  /* colour: light */
+  --color-bg: #f2f3f1;
+  --color-surface: #ffffff;
+  --color-sunken: #e7e9e6;
+  --color-ink: #17201c;
+  --color-ink-muted: #56615c;
+  --color-ink-faint: #7a847f;
+  --color-line: #d3d7d3;
+  --color-line-strong: #828a85;
+  --color-accent: #b4610c;
+  --color-accent-ink: #8a4a07;
+  --color-accent-soft: #f6e6d2;
+  --color-primary: #17201c;
+  --color-on-primary: #ffffff;
+  --color-good: #1a6b45;
+  --color-good-soft: #dcefe4;
+  --color-warn: #8a5300;
+  --color-warn-soft: #fbefd9;
+  --color-warn-line: #e0a64a;
+  --color-danger: #b42318;
+  --color-danger-soft: #fbe4e1;
+  --color-focus: #b4610c;
+  --color-scrim: rgb(16 20 18 / 0.45);
+
+  /* type */
+  --font-sans: 'Archivo Variable', 'Archivo', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --text-xs: 0.75rem;     /* 12 */
+  --text-sm: 0.8125rem;   /* 13 */
+  --text-base: 1rem;      /* 16 */
+  --text-md: 1.125rem;    /* 18 */
+  --text-lg: 1.375rem;    /* 22 */
+  --text-xl: 1.75rem;     /* 28 */
+  --text-2xl: 2.25rem;    /* 36 */
+  --text-numeral: 7.5rem; /* 120: the grind number */
+  --leading-tight: 1.15;
+  --leading-body: 1.5;
+  --stretch-display: 87.5%;
+  --stretch-numeral: 62%;
+
+  /* spacing (4 px base) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --gutter: 16px;
+
+  /* radii: smaller for small things, by hierarchy */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+  --radius-pill: 999px;
+
+  /* elevation: only floating things get shadows */
+  --shadow-bar: 0 -1px 0 var(--color-line), 0 -8px 24px rgb(23 32 28 / 0.06);
+  --shadow-sheet: 0 -12px 40px rgb(23 32 28 / 0.18);
+  --shadow-toast: 0 8px 24px rgb(23 32 28 / 0.22);
+
+  /* motion */
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --dur-fast: 120ms;
+  --dur-base: 200ms;
+  --dur-slow: 320ms;
+
+  /* layout */
+  --tabbar-h: 64px;
+  --touch: 44px;
+  --content-max: 560px;
+
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --color-bg: #101412;
+    --color-surface: #181d1a;
+    --color-sunken: #0b0e0c;
+    --color-ink: #e8ece9;
+    --color-ink-muted: #a3ada8;
+    --color-ink-faint: #7f8984;
+    --color-line: #2a322e;
+    --color-line-strong: #5f6b65;
+    --color-accent: #f0a04b;
+    --color-accent-ink: #f5b56e;
+    --color-accent-soft: #3a2a17;
+    --color-primary: #e8ece9;
+    --color-on-primary: #101412;
+    --color-good: #4cc38a;
+    --color-good-soft: #15291f;
+    --color-warn: #f0c070;
+    --color-warn-soft: #2b2414;
+    --color-warn-line: #9a6a1f;
+    --color-danger: #f0705f;
+    --color-danger-soft: #331815;
+    --color-focus: #f0a04b;
+    --color-scrim: rgb(0 0 0 / 0.6);
+    --shadow-bar: 0 -1px 0 var(--color-line);
+    --shadow-sheet: 0 -12px 40px rgb(0 0 0 / 0.5);
+    --shadow-toast: 0 8px 24px rgb(0 0 0 / 0.5);
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme='dark'] {
+  --color-bg: #101412;
+  --color-surface: #181d1a;
+  --color-sunken: #0b0e0c;
+  --color-ink: #e8ece9;
+  --color-ink-muted: #a3ada8;
+  --color-ink-faint: #7f8984;
+  --color-line: #2a322e;
+  --color-line-strong: #5f6b65;
+  --color-accent: #f0a04b;
+  --color-accent-ink: #f5b56e;
+  --color-accent-soft: #3a2a17;
+  --color-primary: #e8ece9;
+  --color-on-primary: #101412;
+  --color-good: #4cc38a;
+  --color-good-soft: #15291f;
+  --color-warn: #f0c070;
+  --color-warn-soft: #2b2414;
+  --color-warn-line: #9a6a1f;
+  --color-danger: #f0705f;
+  --color-danger-soft: #331815;
+  --color-focus: #f0a04b;
+  --color-scrim: rgb(0 0 0 / 0.6);
+  --shadow-bar: 0 -1px 0 var(--color-line);
+  --shadow-sheet: 0 -12px 40px rgb(0 0 0 / 0.5);
+  --shadow-toast: 0 8px 24px rgb(0 0 0 / 0.5);
+  color-scheme: dark;
+}

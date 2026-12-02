@@ -1,0 +1,131 @@
+import { sql } from 'drizzle-orm';
+import {
+  bigint,
+  boolean,
+  date,
+  doublePrecision,
+  index,
+  integer,
+  jsonb,
+  pgSequence,
+  pgTable,
+  text,
+  timestamp,
+  uuid,
+} from 'drizzle-orm/pg-core';
+import type { FeedbackTag, FieldConfidence, SecondaryAdjustment } from '@beanz/shared';
+
+/**
+ * Global, monotonically increasing change counter. Every insert/update of a
+ * synced row takes the next value; `/api/sync` uses it as the pull cursor.
+ */
+export const syncSeq = pgSequence('sync_seq');
+
+const nextSeq = sql`nextval('sync_seq')`;
+
+/** Columns every synced table has. */
+const common = () => ({
+  id: uuid('id').primaryKey(),
+  userId: uuid('user_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  deletedAt: timestamp('deleted_at', { withTimezone: true, mode: 'date' }),
+  seq: bigint('seq', { mode: 'number' }).notNull().default(nextSeq),
+});
+
+export const machines = pgTable(
+  'machines',
+  {
+    ...common(),
+    name: text('name').notNull(),
+    brand: text('brand'),
+    model: text('model'),
+    scaleMin: doublePrecision('scale_min').notNull(),
+    scaleMax: doublePrecision('scale_max').notNull(),
+    step: doublePrecision('step').notNull().default(1),
+    stepped: boolean('stepped').notNull().default(true),
+    scaleLabels: jsonb('scale_labels').$type<string[]>(),
+    secondaryAdjustment: jsonb('secondary_adjustment').$type<SecondaryAdjustment>(),
+    defaultDose: doublePrecision('default_dose').notNull().default(18),
+    defaultRatio: doublePrecision('default_ratio').notNull().default(2),
+    targetTimeMin: doublePrecision('target_time_min').notNull().default(25),
+    targetTimeMax: doublePrecision('target_time_max').notNull().default(30),
+    learnedParams: jsonb('learned_params').$type<Record<string, unknown>>(),
+  },
+  (t) => [index('machines_user_seq_idx').on(t.userId, t.seq)],
+);
+
+export const beans = pgTable(
+  'beans',
+  {
+    ...common(),
+    roaster: text('roaster'),
+    name: text('name').notNull(),
+    origin: text('origin'),
+    region: text('region'),
+    altitudeM: integer('altitude_m'),
+    variety: text('variety'),
+    process: text('process'),
+    roastLevel: text('roast_level'),
+    roastDate: date('roast_date', { mode: 'string' }),
+    tastingNotes: jsonb('tasting_notes').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    source: text('source').notNull().default('manual'),
+    scanImageRef: text('scan_image_ref'),
+    extractionConfidence: jsonb('extraction_confidence').$type<FieldConfidence>(),
+    isDecaf: boolean('is_decaf').notNull().default(false),
+  },
+  (t) => [index('beans_user_seq_idx').on(t.userId, t.seq), index('beans_user_created_idx').on(t.userId, t.createdAt)],
+);
+
+export const bags = pgTable(
+  'bags',
+  {
+    ...common(),
+    beanId: uuid('bean_id')
+      .notNull()
+      .references(() => beans.id),
+    machineId: uuid('machine_id').references(() => machines.id),
+    openedAt: timestamp('opened_at', { withTimezone: true, mode: 'date' }),
+    finishedAt: timestamp('finished_at', { withTimezone: true, mode: 'date' }),
+    frozen: boolean('frozen').notNull().default(false),
+  },
+  (t) => [
+    index('bags_user_seq_idx').on(t.userId, t.seq),
+    index('bags_bean_idx').on(t.beanId),
+    index('bags_machine_idx').on(t.machineId),
+    index('bags_user_created_idx').on(t.userId, t.createdAt),
+  ],
+);
+
+export const shots = pgTable(
+  'shots',
+  {
+    ...common(),
+    bagId: uuid('bag_id')
+      .notNull()
+      .references(() => bags.id),
+    machineId: uuid('machine_id')
+      .notNull()
+      .references(() => machines.id),
+    grindSetting: doublePrecision('grind_setting').notNull(),
+    doseG: doublePrecision('dose_g').notNull(),
+    yieldG: doublePrecision('yield_g'),
+    timeS: doublePrecision('time_s'),
+    feedbackTags: jsonb('feedback_tags').$type<FeedbackTag[]>().notNull().default(sql`'[]'::jsonb`),
+    rating: integer('rating'),
+    notes: text('notes'),
+    predictedSetting: doublePrecision('predicted_setting'),
+    predictedTime: doublePrecision('predicted_time'),
+    pulledAt: timestamp('pulled_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+    secondarySetting: doublePrecision('secondary_setting'),
+  },
+  (t) => [
+    index('shots_user_seq_idx').on(t.userId, t.seq),
+    index('shots_bag_idx').on(t.bagId),
+    index('shots_machine_idx').on(t.machineId),
+    index('shots_user_pulled_idx').on(t.userId, t.pulledAt),
+  ],
+);
+
+export const tables = { machines, beans, bags, shots } as const;
+export { nextSeq };
