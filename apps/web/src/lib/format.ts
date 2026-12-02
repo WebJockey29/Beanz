@@ -75,6 +75,25 @@ export function confidenceWords(c: number): string {
   return 'First guess';
 }
 
+/**
+ * Brew badge: what the model is doing, from predict()'s status and how many of this bag's shots
+ * it used. Confidence alone can't tell a first guess from "your last shot ran fast" (a single
+ * fast shot still has low confidence), so confidence stays the secondary text.
+ */
+export function statusWords(p: { status: string; shotsUsed: number; confidence: number }): string {
+  if (p.shotsUsed <= 0 || p.status === 'start') return p.confidence >= 0.4 ? 'Good starting point' : 'First guess';
+  switch (p.status) {
+    case 'dialed':
+      return 'Dialled in';
+    case 'fast':
+      return 'Go finer';
+    case 'slow':
+      return 'Go coarser';
+    default:
+      return 'Fine-tuning'; // in the window, but taste or the model says adjust
+  }
+}
+
 export function formatDay(iso: string): string {
   return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 }

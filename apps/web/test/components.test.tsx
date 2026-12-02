@@ -7,7 +7,7 @@ import { FeedbackChips } from '../src/components/FeedbackChips';
 import { MachineForm } from '../src/components/MachineForm';
 import { RecommendationCard } from '../src/components/RecommendationCard';
 import { ShotLogForm } from '../src/components/ShotLogForm';
-import { applyTagToggle, formatSetting, scaleSummary } from '../src/lib/format';
+import { applyTagToggle, formatSetting, scaleSummary, statusWords } from '../src/lib/format';
 import { machines, prediction } from '../src/mock/data';
 
 const express = machines[0]!;
@@ -56,6 +56,22 @@ describe('RecommendationCard', () => {
     expect(screen.getByText(prediction.reasons[1]!)).not.toBeVisible();
     await user.click(screen.getByTestId('rec-why-toggle'));
     expect(screen.getByText(prediction.reasons[1]!)).toBeVisible();
+  });
+
+  it('badge follows the model status, not confidence alone (bug 3)', () => {
+    // One fast shot: confidence is still low, but this is no longer a first guess.
+    const { rerender } = render(<RecommendationCard machine={express} prediction={{ ...prediction, status: 'fast', shotsUsed: 1, confidence: 0.37 }} />);
+    expect(screen.getByTestId('rec-confidence')).toHaveTextContent('Go finer');
+    expect(screen.getByTestId('rec-expected-time')).toHaveTextContent('37% confident');
+    rerender(<RecommendationCard machine={express} prediction={{ ...prediction, status: 'start', shotsUsed: 0, confidence: 0.3 }} />);
+    expect(screen.getByTestId('rec-confidence')).toHaveTextContent('First guess');
+  });
+
+  it('recipe comes before the reasons (UX_DESIGN §5.3 order, keeps it above the fold)', () => {
+    render(<RecommendationCard machine={express} prediction={prediction} />);
+    const recipe = screen.getByTestId('rec-dose');
+    const why = screen.getByText(prediction.reasons[0]!);
+    expect(recipe.compareDocumentPosition(why) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
 
@@ -126,5 +142,14 @@ describe('format helpers', () => {
   it('applyTagToggle clears the contradicting tag', () => {
     expect(applyTagToggle(['too_slow', 'too_fast'], ['too_slow'])).toEqual(['too_fast']);
     expect(applyTagToggle(['bitter', 'great'], ['bitter'])).toEqual(['bitter', 'great']);
+  });
+
+  it('statusWords: first guess only before any shot is used', () => {
+    expect(statusWords({ status: 'start', shotsUsed: 0, confidence: 0.3 })).toBe('First guess');
+    expect(statusWords({ status: 'start', shotsUsed: 0, confidence: 0.5 })).toBe('Good starting point');
+    expect(statusWords({ status: 'fast', shotsUsed: 1, confidence: 0.2 })).toBe('Go finer');
+    expect(statusWords({ status: 'slow', shotsUsed: 2, confidence: 0.2 })).toBe('Go coarser');
+    expect(statusWords({ status: 'taste', shotsUsed: 2, confidence: 0.5 })).toBe('Fine-tuning');
+    expect(statusWords({ status: 'dialed', shotsUsed: 3, confidence: 0.3 })).toBe('Dialled in');
   });
 });

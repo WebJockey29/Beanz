@@ -1563,3 +1563,9 @@
 .option[data-state='checked'] .option__radio {
   border: 7px solid var(--color-ink);
 }
+
+.brew__checking {
+  margin-bottom: var(--space-4);
+  font-size: var(--text-sm);
+  color: var(--color-ink-muted);
+}

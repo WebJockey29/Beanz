@@ -23,6 +23,7 @@ const parse = (s: string) => (s.trim() === '' ? null : Number(s.replace(',', '.'
 export function ShotLogForm({ machine, bagId, recommended, expectedTime, onSave }: Props) {
   const tagsLabel = useId();
   const ratingLabel = useId();
+  const yieldHint = useId();
   const [grind, setGrind] = useState(recommended);
   const [dose, setDose] = useState(String(machine.defaultDose));
   const [time, setTime] = useState('');
@@ -129,9 +130,15 @@ export function ShotLogForm({ machine, bagId, recommended, expectedTime, onSave 
           value={yieldG}
           onChange={(e) => setYieldG(e.target.value)}
           error={errors.yield}
+          {...(errors.yield ? {} : { 'aria-describedby': yieldHint })}
           data-testid="shot-yield"
         />
       </div>
+      {!errors.yield && (
+        <p id={yieldHint} className="field__hint" data-testid="shot-yield-hint">
+          Yield is optional, but weighing it makes the next suggestion more accurate.
+        </p>
+      )}
 
       <div className="form-block">
         <p id={tagsLabel} className="field__label">

@@ -1,5 +1,5 @@
 import * as RadioGroup from '@radix-ui/react-radio-group';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { MACHINE_PRESETS, machineFromPreset, type Machine } from '@beanz/shared';
 import { Field } from '../components/Field';
@@ -8,6 +8,7 @@ import { Icon } from '../components/Icon';
 import { recommend } from '../data/brew';
 import { useActions, useData } from '../data/store';
 import { confidenceWords, formatSetting, scaleSummary } from '../lib/format';
+import { useToast } from '../lib/toast';
 
 const STEPS = ['Grinder', 'Beans', 'Grind'] as const;
 
@@ -19,6 +20,7 @@ export function OnboardingScreen() {
   const navigate = useNavigate();
   const data = useData();
   const actions = useActions();
+  const toast = useToast();
   const [step, setStep] = useState(0);
   const [preset, setPreset] = useState(MACHINE_PRESETS[0]!.id);
   const [customMin, setCustomMin] = useState('1');
@@ -31,7 +33,35 @@ export function OnboardingScreen() {
   // Step 3 shows the real model's first guess (no beans yet = medium-roast prior).
   const guess = useMemo(() => (machine ? recommend(machine, data, null, null) : null), [machine, data]);
 
+  // A machine that syncs down while this screen is open (set up on another device) means this
+  // person is not new: leave onboarding rather than have them add a duplicate. Machines that were
+  // already here when the screen opened, or that this screen creates, don't count.
+  const seenIds = useRef<Set<string> | null>(null);
+  const creating = useRef(false);
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
+  const arrived = data.ready && seenIds.current ? data.machines.find((m) => !seenIds.current!.has(m.id)) : undefined;
+  useEffect(() => {
+    if (!data.ready) return;
+    if (!seenIds.current) {
+      seenIds.current = new Set(data.machines.map((m) => m.id));
+      return;
+    }
+    if (creating.current || created || step > 0) {
+      for (const m of data.machines) seenIds.current.add(m.id);
+      return;
+    }
+    const synced = data.machines.find((m) => !seenIds.current!.has(m.id));
+    if (synced) {
+      for (const m of data.machines) seenIds.current.add(m.id); // act once
+      toastRef.current.show({ message: `${synced.name} synced from your account` });
+      navigate('/', { replace: true });
+    }
+  }, [data.ready, data.machines, created, step, navigate]);
+
   async function createMachine() {
+    // A machine synced down from the account since this screen opened: never add a second one.
+    if (!created && arrived) return navigate('/', { replace: true });
     // Back then Continue again with the same choice must not add a second machine.
     if (created && createdFrom === `${preset}:${customMin}:${customMax}`) return setStep(1);
     if (created) {
@@ -47,11 +77,26 @@ export function OnboardingScreen() {
         return;
       }
       setCustomError(null);
-      setCreated(await actions.addMachine({ name: 'My grinder', scaleMin: min, scaleMax: max }, { activate: true }));
+      await add({ name: 'My grinder', scaleMin: min, scaleMax: max });
     } else if (chosen) {
-      setCreated(await actions.addMachine(machineFromPreset(chosen), { activate: true }));
+      // The same preset already on this account (e.g. set up on another phone): use it.
+      const fields = machineFromPreset(chosen);
+      const same = data.machines.find((m) => m.name === fields.name && m.scaleMin === fields.scaleMin && m.scaleMax === fields.scaleMax && m.step === fields.step);
+      if (same) await actions.activateMachine(same.id);
+      else await add(fields);
     }
     setStep(1);
+  }
+
+  async function add(fields: Parameters<typeof actions.addMachine>[0]) {
+    creating.current = true;
+    try {
+      const m = await actions.addMachine(fields, { activate: true });
+      seenIds.current?.add(m.id);
+      setCreated(m);
+    } finally {
+      creating.current = false;
+    }
   }
 
   async function skip() {

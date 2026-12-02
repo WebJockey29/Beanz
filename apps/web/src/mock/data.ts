@@ -162,7 +162,10 @@ export const shots: Shot[] = seeds.map(([at, grind, time, yieldG, predictedTime,
   pulledAt: at,
 }));
 
-export const prediction: PredictionResult = {
+/** Brew card fixture: PredictionResult plus predict()'s status fields the badge reads. */
+export const prediction: PredictionResult & { status: 'taste'; shotsUsed: number } = {
+  status: 'taste',
+  shotsUsed: 5,
   setting: 5,
   range: [4, 6],
   confidence: 0.62,

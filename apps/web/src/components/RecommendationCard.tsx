@@ -1,9 +1,10 @@
 import { useId, useState } from 'react';
 import type { Machine, PredictionResult } from '@beanz/shared';
-import { confidenceWords, formatSetting } from '../lib/format';
+import { formatSetting, statusWords } from '../lib/format';
 import { GrindScale } from './GrindScale';
 
-type Props = { machine: Machine; prediction: PredictionResult };
+/** predict()'s status and shotsUsed drive the badge (Prediction from @beanz/model carries both). */
+type Props = { machine: Machine; prediction: PredictionResult & { status: string; shotsUsed: number } };
 
 /** Brew hero: the grind number on the machine's own scale, range, why, and the recipe. */
 export function RecommendationCard({ machine, prediction }: Props) {
@@ -13,6 +14,7 @@ export function RecommendationCard({ machine, prediction }: Props) {
   const yieldG = Math.round(machine.defaultDose * machine.defaultRatio);
   const [lo, hi] = prediction.range;
   const [why, ...more] = prediction.reasons;
+  const badge = statusWords(prediction);
 
   return (
     <section className="rec" aria-labelledby="rec-title" data-testid="recommendation">
@@ -29,8 +31,8 @@ export function RecommendationCard({ machine, prediction }: Props) {
           </p>
         </div>
         <p className="rec__meta">
-          <span className="rec__confidence" data-testid="rec-confidence" data-level={confidenceWords(prediction.confidence)}>
-            {confidenceWords(prediction.confidence)}
+          <span className="rec__confidence" data-testid="rec-confidence" data-level={badge} data-status={prediction.status}>
+            {badge}
           </span>
           <span>
             likely {s(lo)}–{s(hi)} on your {machine.name}
@@ -40,31 +42,6 @@ export function RecommendationCard({ machine, prediction }: Props) {
           </span>
         </p>
       </div>
-
-      {why && (
-        <div className="rec__why">
-          <p>{why}</p>
-          {more.length > 0 && (
-            <>
-              <button
-                type="button"
-                className="link-button"
-                aria-expanded={open}
-                aria-controls={reasonsId}
-                data-testid="rec-why-toggle"
-                onClick={() => setOpen((o) => !o)}
-              >
-                {open ? 'Hide reasons' : `${more.length} more reason${more.length === 1 ? '' : 's'}`}
-              </button>
-              <ul id={reasonsId} hidden={!open}>
-                {more.map((r) => (
-                  <li key={r}>{r}</li>
-                ))}
-              </ul>
-            </>
-          )}
-        </div>
-      )}
 
       <GrindScale min={machine.scaleMin} max={machine.scaleMax} step={machine.step} value={prediction.setting} range={prediction.range} />
 
@@ -91,6 +68,30 @@ export function RecommendationCard({ machine, prediction }: Props) {
         </div>
       </dl>
 
+      {why && (
+        <div className="rec__why">
+          <p>{why}</p>
+          {more.length > 0 && (
+            <>
+              <button
+                type="button"
+                className="link-button"
+                aria-expanded={open}
+                aria-controls={reasonsId}
+                data-testid="rec-why-toggle"
+                onClick={() => setOpen((o) => !o)}
+              >
+                {open ? 'Hide reasons' : `${more.length} more reason${more.length === 1 ? '' : 's'}`}
+              </button>
+              <ul id={reasonsId} hidden={!open}>
+                {more.map((r) => (
+                  <li key={r}>{r}</li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+      )}
     </section>
   );
 }

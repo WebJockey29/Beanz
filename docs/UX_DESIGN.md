@@ -192,7 +192,13 @@ Top to bottom: current bean bar (name, roast level, days off roast, **Change** �
 reason with "2 more reasons" disclosure. The whole recommendation is announced politely when it
 changes. At 375 × 667 the numeral, scale and recipe are all above the fold.
 
-States: loading (skeleton with hero block), empty (no machine → "Set up my machine"), error
+Badge words come from the model's status, not confidence alone: "First guess" (or "Good
+starting point" when past bags lift confidence) only before any shot of this bag is used, then
+"Go finer" / "Go coarser" / "Fine-tuning" / "Dialled in"; the % confidence stays as secondary text.
+
+States: loading (skeleton with hero block; on an empty store it also says "Checking your account
+for a grinder…" until the first sync settles, so a second device never onboards again; a machine
+that syncs down while on `/welcome` leaves onboarding with a toast), empty (no machine → "Set up my machine"), error
 ("Couldn't work out a grind", shots are safe, Try again), offline (predictions run locally from
 `packages/model`, so Brew works fully; only the badge changes).
 

@@ -14,6 +14,12 @@ import { SyncEngine, SyncScheduler, type SchedulerState } from './sync-engine';
 export type Snapshot = {
   ready: boolean;
   error: string | null;
+  /**
+   * The first sync round after start has finished (ok or failed), or can't happen (offline,
+   * demo, timed out). Until then an empty local store may just not have pulled yet, so "no
+   * machine → onboarding" must wait for this (a second device would otherwise onboard again).
+   */
+  firstSyncSettled: boolean;
   machines: Machine[];
   beans: Bean[];
   bags: Bag[];
@@ -22,9 +28,13 @@ export type Snapshot = {
   meta: Pick<MetaValues, 'activeMachineId' | 'currentBags' | 'onboardingSkipped' | 'demo' | 'flagged'>;
 };
 
+/** How long Brew waits for the first pull before treating an empty store as a new device. */
+export const FIRST_SYNC_TIMEOUT_MS = 6_000;
+
 const EMPTY: Snapshot = {
   ready: false,
   error: null,
+  firstSyncSettled: false,
   machines: [],
   beans: [],
   bags: [],
@@ -36,7 +46,7 @@ const EMPTY: Snapshot = {
 const live = <T extends { deletedAt: string | null }>(xs: T[]) => xs.filter((x) => !x.deletedAt);
 const byCreated = <T extends { createdAt: string }>(a: T, b: T) => a.createdAt.localeCompare(b.createdAt);
 
-async function load(db: Db): Promise<Omit<Snapshot, 'ready' | 'error'>> {
+async function load(db: Db): Promise<Omit<Snapshot, 'ready' | 'error' | 'firstSyncSettled'>> {
   const [machines, beans, bags, shots, pending, activeMachineId, currentBags, onboardingSkipped, demo, flagged] = await Promise.all([
     db.getAll('machines'),
     db.getAll('beans'),
@@ -89,12 +99,16 @@ export function DataProvider({ children, dbName }: { children: ReactNode; dbName
   const dbRef = useRef<Promise<Db> | null>(null);
   const schedRef = useRef<SyncScheduler | null>(null);
   const demoRef = useRef(false);
+  const settledRef = useRef(false);
 
   const reload = useCallback(async () => {
     const db = await dbRef.current!;
+    // Read the flag before loading: a reload that started before the pull landed must not
+    // pair pre-pull (empty) data with "settled".
+    const settled = settledRef.current;
     const next = await load(db);
     demoRef.current = next.meta.demo;
-    setData({ ...next, ready: true, error: null });
+    setData((prev) => ({ ...next, ready: true, error: null, firstSyncSettled: settled || prev.firstSyncSettled }));
   }, []);
 
   useEffect(() => {
@@ -102,6 +116,15 @@ export function DataProvider({ children, dbName }: { children: ReactNode; dbName
     const dbP = (dbRef.current ??= openBeanzDb(dbName));
     let sched: SyncScheduler | null = null;
     let unsub = () => {};
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    settledRef.current = false;
+    const settle = () => {
+      if (settledRef.current || cancelled) return;
+      settledRef.current = true;
+      if (timer) clearTimeout(timer);
+      window.removeEventListener('offline', settle);
+      void reload(); // reads the store after the first run applied its pull
+    };
     (async () => {
       try {
         const db = await dbP;
@@ -113,15 +136,23 @@ export function DataProvider({ children, dbName }: { children: ReactNode; dbName
         schedRef.current = sched;
         unsub = sched.subscribe((s) => {
           setSync(s);
+          if (!s.running) settle(); // the first run finished, ok or not
           void reload(); // pending count changes when a run settles
         });
+        window.addEventListener('offline', settle);
+        timer = setTimeout(settle, FIRST_SYNC_TIMEOUT_MS);
         sched.start();
+        // start() runs a round synchronously up to the request; if none began (offline, demo
+        // mode, sync disabled) there is nothing to wait for.
+        if (!sched.state.running) settle();
       } catch (e) {
-        if (!cancelled) setData((d) => ({ ...d, ready: true, error: e instanceof Error ? e.message : 'Storage unavailable' }));
+        if (!cancelled) setData((d) => ({ ...d, ready: true, firstSyncSettled: true, error: e instanceof Error ? e.message : 'Storage unavailable' }));
       }
     })();
     return () => {
       cancelled = true;
+      if (timer) clearTimeout(timer);
+      window.removeEventListener('offline', settle);
       unsub();
       sched?.stop();
     };

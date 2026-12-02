@@ -25,9 +25,12 @@ export function BrewScreen() {
   const prediction = useMemo(() => (machine ? recommend(machine, data, bag, bean) : null), [machine, data, bag, bean]);
   const shotCount = bag ? data.shots.filter((s) => s.bagId === bag.id).length : 0;
 
-  const view = forced !== 'ready' ? forced : !data.ready ? 'loading' : data.error ? 'error' : !machine ? 'empty' : 'ready';
+  // An empty store isn't "no machine" until the first sync has had its say: on a second device
+  // the machine arrives with the first pull, and onboarding it again would duplicate it.
+  const waitingForSync = data.ready && !data.error && !machine && !data.firstSyncSettled;
+  const view = forced !== 'ready' ? forced : !data.ready || waitingForSync ? 'loading' : data.error ? 'error' : !machine ? 'empty' : 'ready';
 
-  if (forced === 'ready' && data.ready && !data.error && !machine && !data.meta.onboardingSkipped) {
+  if (forced === 'ready' && data.ready && !data.error && !machine && data.firstSyncSettled && !data.meta.onboardingSkipped) {
     return <Navigate to="/welcome" replace />;
   }
 
@@ -44,7 +47,16 @@ export function BrewScreen() {
           </button>
         </Notice>
       )}
-      {view === 'loading' && <Skeleton hero lines={4} />}
+      {view === 'loading' && (
+        <>
+          {waitingForSync && (
+            <p className="brew__checking" role="status" data-testid="brew-checking-account">
+              Checking your account for a grinder…
+            </p>
+          )}
+          <Skeleton hero lines={4} />
+        </>
+      )}
       {view === 'error' && (
         <ErrorState
           title="Couldn't work out a grind"
