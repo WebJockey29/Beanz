@@ -1767,3 +1767,173 @@
 .viewfinder--compact .viewfinder__hint {
   display: none;
 }
+
+/* ───────────── Phase 5: per-record sync problems ───────────── */
+
+.record-problem {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  border-left: 3px solid var(--color-danger);
+  background: var(--color-danger-soft);
+  font-size: var(--text-sm);
+}
+
+.record-problem--compact {
+  margin: 0;
+}
+
+.record-problem__text {
+  display: flex;
+  gap: var(--space-2);
+  color: var(--color-ink);
+}
+
+.record-problem__text svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--color-danger);
+}
+
+.record-problem__text strong {
+  color: var(--color-danger);
+}
+
+.record-problem__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* On a shot row: under the shot, full width. */
+.shot-row {
+  flex-wrap: wrap;
+}
+
+.shot-row > .record-problem {
+  flex-basis: 100%;
+  margin-bottom: 0;
+}
+
+.bean-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-1);
+}
+
+.bean-item > .list__row {
+  flex: 1;
+  min-width: 0;
+}
+
+.bean-item__edit {
+  flex: none;
+  color: var(--color-ink-muted);
+}
+
+.bean-item > .record-problem {
+  flex-basis: 100%;
+}
+
+.sheet--scroll {
+  max-height: 85dvh;
+  overflow-y: auto;
+}
+
+.problem-list {
+  display: grid;
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+}
+
+.problem-list__title {
+  margin-bottom: var(--space-1);
+  font-weight: 650;
+}
+
+/* ───────────── Phase 5: finish a bag / next bag ───────────── */
+
+.finish-bag {
+  display: flex;
+  justify-content: center;
+  margin-top: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.finish-bag .link-button {
+  color: var(--color-ink-muted);
+}
+
+.next-bag {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  padding: var(--space-6) var(--space-4);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  text-align: center;
+}
+
+.next-bag__icon {
+  display: inline-grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-ink);
+}
+
+.next-bag__title {
+  font-size: var(--text-lg);
+  font-stretch: var(--stretch-display);
+  font-weight: 700;
+}
+
+.next-bag__body {
+  color: var(--color-ink-muted);
+  max-width: 32ch;
+}
+
+.next-bag__actions {
+  display: grid;
+  gap: var(--space-2);
+  width: 100%;
+  margin-top: var(--space-3);
+}
+
+/* ───────────── Phase 5: install hint ───────────── */
+
+.install-hint {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-8);
+  padding: var(--space-4);
+  border: 1px dashed var(--color-line-strong);
+  border-radius: var(--radius-lg);
+}
+
+.install-hint__title {
+  font-size: var(--text-md);
+  font-weight: 650;
+}
+
+.install-hint__body {
+  font-size: var(--text-sm);
+  color: var(--color-ink-muted);
+}
+
+.install-hint__share {
+  display: inline;
+  vertical-align: -3px;
+}
+
+.install-hint__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}

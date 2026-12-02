@@ -6,7 +6,9 @@ import { EmptyState, ErrorState, Skeleton } from '../components/States';
 import { useViewState } from '../lib/demo';
 import { scaleSummary } from '../lib/format';
 import { useToast } from '../lib/toast';
-import { useAccess, useActions, useBrewContext } from '../data/store';
+import { RecordProblem } from '../components/RecordProblem';
+import { outboxKey } from '../data/db';
+import { useAccess, useActions, useBrewContext, useRecordProblems } from '../data/store';
 
 export function MachinesScreen() {
   const forced = useViewState();
@@ -15,6 +17,7 @@ export function MachinesScreen() {
   const actions = useActions();
   const { data, machine: activeMachine } = useBrewContext();
   const machines = data.machines;
+  const problems = useRecordProblems();
   const active = activeMachine?.id ?? null;
   const view = forced !== 'ready' ? forced : !data.ready ? 'loading' : data.error ? 'error' : machines.length === 0 ? 'empty' : 'ready';
 
@@ -70,6 +73,7 @@ export function MachinesScreen() {
                     Use this machine
                   </button>
                 )}
+                {problems.get(outboxKey('machines', m.id)) && <RecordProblem problem={problems.get(outboxKey('machines', m.id))!} />}
               </li>
             );
           })}

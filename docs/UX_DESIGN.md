@@ -137,6 +137,9 @@ Labels are sentence case (no all-caps eyebrows). Body line-height 1.5, headings 
 | EmptyState / ErrorState / Skeleton / Notice | `components/States.tsx` | – | every async view uses these |
 | Toast | `lib/toast.tsx` | – | one at a time, `role="status"`, optional Undo |
 | UpdatePrompt | `UpdatePrompt.tsx` | `virtual:pwa-register/react` | prompt-to-reload; never reloads mid-log |
+| RecordProblem | `components/RecordProblem.tsx` | ConfirmDialog | a refused sync change on its own row: reason, Try again, Discard my change (confirmed) |
+| SyncProblemsSheet | `components/SyncProblemsSheet.tsx` | Radix Dialog (lazy) | opened from the "N to fix" badge; lists every refused change with the same actions |
+| InstallHint | `components/InstallHint.tsx`, `lib/install.ts` | `beforeinstallprompt` | dashed card at the bottom of Brew; "Install app" (Chromium) or Share → Add to Home Screen (iOS Safari); shown once |
 
 ## 5. Flows (screen-by-screen)
 
@@ -270,6 +273,19 @@ phone" / "No code saved" / "Code needed", `settings-access-status[data-state=sav
 (`settings-access-forget`, confirmed in `settings-access-forget-dialog`). Machines created from a
 preset keep `presetId` through the form (needed for the server's duplicate-machine merge).
 
+### 5.5b Edit a bean, finish a bag (Phase 5)
+
+- **Edit a bean** (`/beans/:id`): the pencil on each Beans row (`bean-edit-<id>`; tapping the row
+  still brews it) opens the same BeanForm, prefilled, no "Check this" flags, "Save changes". The
+  bean's `source` and scan confidence are kept. Saved through the outbox; machines that used it
+  refresh their learned params. Unknown id → `bean-edit-missing` empty state.
+- **Finish a bag:** a quiet "Bag empty? Mark it finished" link under Save shot (`brew-finish-bag`)
+  → confirm sheet (`brew-finish-dialog`, primary tone) → `finishedAt` set, toast with Undo. The
+  finished bag stays the machine's current bag, so Brew shows a "<bean> is finished" card
+  (`brew-next-bag`) with **Scan the next bag**, **Pick from my beans** and **Another bag of the
+  same** (opens a new bag of that bean). Finished bags keep their History section ("finished") and
+  still feed the model.
+
 ### 5.6 History (`/history`)
 
 Machine switcher (segmented) · **"Predictions are within ±0.7 s now"** with "Down from ±6.2 s on
@@ -290,8 +306,16 @@ States: loading, empty per machine ("No shots on the Niche Zero yet" → Go to B
   manual entry. Predictions run offline via `packages/model`.
 - **App updates** use prompt-to-reload ("A new version of Beanz is ready. Reload"), and first
   install says "Beanz now works offline."
-- Sync rejections that aren't retryable (and children whose parent never synced) are "flagged":
-  error badge plus a dismissible notice on Brew (`sync-flagged`, `sync-flagged-dismiss`), never a modal.
+- Sync rejections that aren't retryable (and children whose parent never synced) are "flagged"
+  **per record** (Phase 5): a red `RecordProblem` block on the shot row (History), the bean row (Beans;
+  a bag's problem shows on its bean and its History section) or the machine card, with the reason,
+  **Try again** (re-queue the record) and **Discard my change** (confirm sheet; takes the server copy
+  back via `GET /api/<entity>/:id`, or removes a record the server never had; offline → toast, nothing
+  changes). The badge becomes a red **"N to fix"** button (`data-flagged=N`) that opens a sheet listing
+  all of them. The old Brew notice (`sync-flagged`) is gone.
+- **Scan later, server down (Phase 5):** when a queued photo can't reach the server while the phone
+  is online, the runner retries on a timer: 30 s, 60 s, 2 min, 4 min, then every 5 min. No timer while
+  offline (waits for `online`), locked (401) or rate-limited; it resets once the queue is empty.
 - **Access code (Phase 2, CONTRACTS §5).** Stored in `localStorage['beanz.accessToken']`; a
   one-time `/#token=…` link is saved and stripped on start (`src/lib/access.ts`). Every request sends
   `Authorization: Bearer`. On a 401 the scheduler pauses (no backoff, outbox kept), the badge turns
@@ -369,8 +393,9 @@ Open (Phase 1+): see §10.
 ## 10. Gaps & next steps
 
 - Phase 1 done (round 2): IndexedDB + sync engine, first-run redirect, machine CRUD, real
-  predictions, History from real shots. Left: bean edit/rename, finish a bag, edit a shot,
-  per-record flags (today a single notice), cross-tab snapshot refresh (BroadcastChannel).
+  predictions, History from real shots. Phase 5 added bean edit, finish a bag, per-record sync
+  problems, the scan-later retry timer and the install hint. Left: edit a shot, cross-tab snapshot
+  refresh (BroadcastChannel), a bag list per bean (reopen an old bag other than via Undo).
 - Phase 3 round 1 done: real upload with progress/cancel, error mapping, offline save-and-scan-later,
   evidence hints, "More details", scanReady check. Left: optional live `getUserMedia` viewfinder;
   editable inputs for the other extras (species, decaf, roast degree, …) and their checkThis flags;

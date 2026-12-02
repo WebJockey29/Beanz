@@ -1,3 +1,4 @@
+import { lazy, Suspense, useState } from 'react';
 import { useOptionalData } from '../data/store';
 import { useSync, type SyncPhase } from '../lib/sync';
 import { Icon, type IconName } from './Icon';
@@ -11,11 +12,40 @@ const copy: Record<SyncPhase, { icon: IconName; label: (n: number) => string; to
   locked: { icon: 'key', label: () => 'Enter code', tone: 'warn' },
 };
 
+/** Loaded on first tap (Radix Dialog stays out of the entry chunk). */
+const SyncProblemsSheet = lazy(() => import('./SyncProblemsSheet').then((m) => ({ default: m.SyncProblemsSheet })));
+
 /** Compact sync status in the screen header. Full detail is in its accessible label. */
 export function SyncBadge() {
-  const { phase, pending } = useSync();
+  const { phase, pending, flagged } = useSync();
   const ctx = useOptionalData();
+  const [sheet, setSheet] = useState(false);
   const c = copy[phase];
+  // Refused changes: the summary lives here, the detail on each record (and in the sheet).
+  if (phase === 'error' && flagged > 0 && ctx)
+    return (
+      <>
+        <button
+          type="button"
+          className="sync-badge sync-badge--danger sync-badge--action"
+          data-testid="sync-status"
+          data-phase={phase}
+          data-flagged={flagged}
+          onClick={() => setSheet(true)}
+        >
+          <Icon name="alert" size={16} />
+          <span aria-hidden="true">{flagged} to fix</span>
+          <span className="visually-hidden">
+            {flagged} change{flagged === 1 ? '' : 's'} couldn't be saved to your account. Show {flagged === 1 ? 'it' : 'them'}.
+          </span>
+        </button>
+        {sheet && (
+          <Suspense fallback={null}>
+            <SyncProblemsSheet open={sheet} onOpenChange={setSheet} />
+          </Suspense>
+        )}
+      </>
+    );
   const long =
     phase === 'locked'
       ? `Syncing is paused: Beanz needs your access code. ${pending ? `${pending} change${pending === 1 ? ' is' : 's are'} saved on this phone.` : ''}`.trim()

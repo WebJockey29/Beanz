@@ -16,6 +16,7 @@ const screens = {
   beans: () => import('./screens/BeansScreen'),
   scan: () => import('./screens/ScanScreen'),
   beanNew: () => import('./screens/BeanNewScreen'),
+  beanEdit: () => import('./screens/BeanEditScreen'),
   machines: () => import('./screens/MachinesScreen'),
   machineEdit: () => import('./screens/MachineEditScreen'),
   history: () => import('./screens/HistoryScreen'),
@@ -25,6 +26,7 @@ const BrewScreen = lazy(() => screens.brew().then((m) => ({ default: m.BrewScree
 const BeansScreen = lazy(() => screens.beans().then((m) => ({ default: m.BeansScreen })));
 const ScanScreen = lazy(() => screens.scan().then((m) => ({ default: m.ScanScreen })));
 const BeanNewScreen = lazy(() => screens.beanNew().then((m) => ({ default: m.BeanNewScreen })));
+const BeanEditScreen = lazy(() => screens.beanEdit().then((m) => ({ default: m.BeanEditScreen })));
 const MachinesScreen = lazy(() => screens.machines().then((m) => ({ default: m.MachinesScreen })));
 const MachineEditScreen = lazy(() => screens.machineEdit().then((m) => ({ default: m.MachineEditScreen })));
 const HistoryScreen = lazy(() => screens.history().then((m) => ({ default: m.HistoryScreen })));
@@ -105,6 +107,7 @@ export function App() {
               <Route path="beans" element={<BeansScreen />} />
               <Route path="beans/scan" element={<ScanScreen />} />
               <Route path="beans/new" element={<BeanNewScreen />} />
+              <Route path="beans/:id" element={<BeanEditScreen />} />
               <Route path="machines" element={<MachinesScreen />} />
               <Route path="machines/new" element={<MachineEditScreen />} />
               <Route path="machines/:id" element={<MachineEditScreen />} />

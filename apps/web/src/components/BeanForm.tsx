@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { BeanCreate, PROCESSES, ROAST_LEVELS, type BeanDraft, type FieldConfidence } from '@beanz/shared';
+import { BeanCreate, PROCESSES, ROAST_LEVELS, type BeanDraft, type BeanSource, type FieldConfidence } from '@beanz/shared';
 import { PROCESS_LABEL, ROAST_LABEL } from '../lib/format';
 import { CHECK_THRESHOLD } from '@beanz/model';
 import { Field, SelectField } from './Field';
@@ -13,7 +13,7 @@ const MORE: EditKey[] = ['region', 'altitudeM', 'variety', 'producer', 'tastingN
 type Props = {
   draft: BeanDraft;
   confidence?: FieldConfidence | null;
-  source: 'scan' | 'manual';
+  source: BeanSource;
   submitLabel: string;
   onSubmit: (bean: BeanCreate) => void | Promise<void>;
   secondary?: ReactNode;

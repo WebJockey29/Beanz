@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { Bag, Bean, BeanCreate, Machine, MachineFields, Shot } from '@beanz/shared';
+import type { Bag, Bean, BeanCreate, EntityName, Machine, MachineFields, Shot } from '@beanz/shared';
 import { hasAccessToken, setAccessToken as saveAccessToken } from '../lib/access';
-import { getMeta, openBeanzDb, setMeta, type Db, type FlaggedRejection, type MetaValues } from './db';
+import { getMeta, openBeanzDb, outboxKey, setMeta, type Db, type FlaggedRejection, type MetaValues } from './db';
 import type { ShotInputFields } from './repo';
 import type { SchedulerState, SyncScheduler } from './sync-engine';
 
@@ -88,10 +88,23 @@ export type DataActions = {
   addBean: (fields: BeanCreate) => Promise<{ bean: Bean; bag: Bag }>;
   /** Brew this bean on the active machine: reuse its open bag there, or open one. */
   brewBean: (beanId: string) => Promise<Bag>;
+  /** Edit a bean's label profile (every bag of it uses the new details). */
+  saveBean: (id: string, fields: Partial<BeanCreate>) => Promise<Bean>;
+  /** Mark a bag finished (`finishedAt` = now). It stays in History and keeps teaching the model. */
+  finishBag: (bagId: string) => Promise<void>;
+  /** Undo a finish: the bag is open again and becomes the machine's current bag. */
+  reopenBag: (bagId: string) => Promise<void>;
   logShot: (fields: ShotInputFields) => Promise<Shot>;
   removeShot: (id: string) => Promise<void>;
   skipOnboarding: () => Promise<void>;
   dismissFlagged: () => Promise<void>;
+  /** A record the server refused (CONTRACTS §4 flagged): queue it again and sync. */
+  retryFlagged: (entity: EntityName, id: string) => Promise<void>;
+  /**
+   * Drop the local change: take the server's copy back (or remove the record if the server never
+   * had it). Needs the server; throws when it can't be reached.
+   */
+  discardFlagged: (entity: EntityName, id: string) => Promise<void>;
   syncNow: () => Promise<void>;
   /** Check a code against the server, save it on success and resume syncing. */
   saveAccessCode: (code: string) => Promise<import('./api').AccessCheck>;
@@ -256,6 +269,31 @@ export function DataProvider({ children, dbName }: { children: ReactNode; dbName
         await after();
         return bag;
       },
+      async saveBean(id, fields) {
+        const d = await db();
+        const { updateBean } = await loadRepo();
+        const bean = await updateBean(d, id, fields);
+        // Roast level, process, altitude… are model features: refresh the cache of machines that used it.
+        const machineIds = new Set((await d.getAll('bags')).filter((b) => b.beanId === id && b.machineId).map((b) => b.machineId!));
+        for (const m of machineIds) await refreshLearned(d, m);
+        await after();
+        return bean;
+      },
+      async finishBag(bagId) {
+        const d = await db();
+        const { updateBag } = await loadRepo();
+        const bag = await updateBag(d, bagId, { finishedAt: new Date().toISOString() });
+        // Keep it as the machine's current bag so Brew can ask for the next one.
+        if (bag.machineId) await setCurrent(d, bag.machineId, bag.id);
+        await after();
+      },
+      async reopenBag(bagId) {
+        const d = await db();
+        const { updateBag } = await loadRepo();
+        const bag = await updateBag(d, bagId, { finishedAt: null });
+        if (bag.machineId) await setCurrent(d, bag.machineId, bag.id);
+        await after();
+      },
       async logShot(fields) {
         const d = await db();
         const { createShot } = await loadRepo();
@@ -281,6 +319,36 @@ export function DataProvider({ children, dbName }: { children: ReactNode; dbName
       async dismissFlagged() {
         await setMeta(await db(), 'flagged', [] as FlaggedRejection[]);
         await reload();
+      },
+      async retryFlagged(entity, id) {
+        const d = await db();
+        const rec = await d.get(entity, id);
+        if (rec) {
+          const { writeRecord } = await loadRepo();
+          await writeRecord(d, entity, rec as never);
+        }
+        await setMeta(d, 'flagged', (await getMeta(d, 'flagged')).filter((f) => !(f.entity === entity && f.id === id)));
+        await after();
+      },
+      async discardFlagged(entity, id) {
+        const d = await db();
+        const [{ apiClient }, { ApiError }] = await Promise.all([import('./api'), import('@beanz/shared')]);
+        let server: unknown = null;
+        try {
+          server = await apiClient[entity].get(id);
+        } catch (e) {
+          if (!(e instanceof ApiError) || e.status !== 404) throw e; // offline / server down: keep everything
+        }
+        const before = (await d.get(entity, id)) as { machineId?: string } | undefined;
+        const tx = d.transaction([entity, 'outbox', 'meta'], 'readwrite');
+        if (server) await tx.objectStore(entity).put(server as never);
+        else await tx.objectStore(entity).delete(id); // the server never had it
+        await tx.objectStore('outbox').delete(outboxKey(entity, id));
+        const flagged = ((await tx.objectStore('meta').get('flagged')) as FlaggedRejection[] | undefined) ?? [];
+        await tx.objectStore('meta').put(flagged.filter((f) => !(f.entity === entity && f.id === id)), 'flagged');
+        await tx.done;
+        if (entity === 'shots' && before?.machineId) await refreshLearned(d, before.machineId);
+        await after();
       },
       async syncNow() {
         await schedRef.current?.now();
@@ -322,19 +390,32 @@ export const useAccess = () => useCtx().access;
 /** For components rendered both inside and outside the provider (e.g. tests). */
 export const useOptionalData = () => useContext(DataContext);
 
-/** The machine being brewed on, its current bag and that bag's bean. */
+/**
+ * The machine being brewed on, its current bag and that bag's bean. When the current bag was
+ * just finished, `bag`/`bean` are null and `finishedBag`/`finishedBean` say which one, so Brew
+ * can ask for the next bag instead of quietly switching to another open one.
+ */
 export function useBrewContext() {
   const data = useData();
   const machine = data.machines.find((m) => m.id === data.meta.activeMachineId) ?? data.machines[0] ?? null;
   let bag: Bag | null = null;
+  let finishedBag: Bag | null = null;
   if (machine) {
     const id = data.meta.currentBags[machine.id];
-    bag =
-      data.bags.find((b) => b.id === id) ??
-      data.bags.filter((b) => b.machineId === machine.id && !b.finishedAt).at(-1) ??
-      null;
+    const current = data.bags.find((b) => b.id === id);
+    if (current?.finishedAt) finishedBag = current;
+    else bag = current ?? data.bags.filter((b) => b.machineId === machine.id && !b.finishedAt).at(-1) ?? null;
   }
-  const bean = bag ? (data.beans.find((b) => b.id === bag!.beanId) ?? null) : null;
-  return { data, machine, bag, bean };
+  const beanOf = (b: Bag | null) => (b ? (data.beans.find((x) => x.id === b.beanId) ?? null) : null);
+  return { data, machine, bag, bean: beanOf(bag), finishedBag, finishedBean: beanOf(finishedBag) };
 }
 
+/** Sync problems (non-retryable rejections) by record: `entity:id` → the latest one. */
+export function useRecordProblems() {
+  const flagged = useData().meta.flagged;
+  return useMemo(() => {
+    const map = new Map<string, FlaggedRejection>();
+    for (const f of flagged) map.set(outboxKey(f.entity as EntityName, f.id), f);
+    return map;
+  }, [flagged]);
+}

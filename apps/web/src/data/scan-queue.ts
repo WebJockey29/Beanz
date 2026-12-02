@@ -97,6 +97,8 @@ export interface DrainResult {
   failed: QueuedScan[];
   /** Stopped early because the connection dropped again. */
   stillOffline: boolean;
+  /** Why the drain stopped early with photos still pending (offline / locked / rate_limited). */
+  stoppedBy?: ScanErrorKind;
 }
 
 /**
@@ -119,6 +121,7 @@ export async function drainScanQueue(
       if (kind === 'offline' || kind === 'locked' || kind === 'rate_limited') {
         // Try again later (back online / code entered / after a pause); keep it pending.
         out.stillOffline = kind === 'offline';
+        out.stoppedBy = kind;
         break;
       }
       await updateQueuedScan(e.id, { status: 'failed', errorKind: kind });

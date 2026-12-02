@@ -9,7 +9,9 @@ import { EmptyState, ErrorState, Skeleton } from '../components/States';
 import { TrendChart } from '../components/TrendChart';
 import { useViewState } from '../lib/demo';
 import { formatDay, formatSetting, TAG_LABEL } from '../lib/format';
-import { useActions, useBrewContext } from '../data/store';
+import { RecordProblem } from '../components/RecordProblem';
+import { outboxKey } from '../data/db';
+import { useActions, useBrewContext, useRecordProblems } from '../data/store';
 import { useToast } from '../lib/toast';
 
 export function HistoryScreen() {
@@ -19,6 +21,7 @@ export function HistoryScreen() {
   const actions = useActions();
   const toast = useToast();
   const { machines, bags, shots } = data;
+  const problems = useRecordProblems();
   const [picked, setMachineId] = useState<string | null>(null);
   const machineId = picked && machines.some((m) => m.id === picked) ? picked : (active?.id ?? '');
   const machine = machines.find((m) => m.id === machineId);
@@ -93,6 +96,7 @@ export function HistoryScreen() {
                       {bag.finishedAt ? ', finished' : ''}
                     </span>
                   </h2>
+                  {problems.get(outboxKey('bags', bag.id)) && <RecordProblem problem={problems.get(outboxKey('bags', bag.id))!} />}
                   <ol className="shot-list">
                     {list.map((s) => (
                       <li key={s.id} className="shot-row" data-testid={`shot-row-${s.id}`}>
@@ -130,6 +134,7 @@ export function HistoryScreen() {
                             </button>
                           }
                         />
+                        {problems.get(outboxKey('shots', s.id)) && <RecordProblem problem={problems.get(outboxKey('shots', s.id))!} compact />}
                       </li>
                     ))}
                   </ol>
