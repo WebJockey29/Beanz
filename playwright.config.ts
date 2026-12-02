@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import { defineConfig, devices } from '@playwright/test';
+import { E2E_ACCESS_TOKEN, PORTS, url } from './e2e/support/constants';
 
 /**
  * Beanz end-to-end harness (owner: e2e-tester).
@@ -9,6 +10,9 @@ import { defineConfig, devices } from '@playwright/test';
  *   web dev  http://localhost:5174  Vite dev server (proxies /api to the API)
  *   preview  http://localhost:4174  `vite build` + `vite preview` (PWA: manifest + service worker)
  *   legacy   http://localhost:5173  the old vanilla app (behaviour reference)
+ *   prod     http://localhost:4175  production web build with VITE_API_URL=http://localhost:8789
+ *                                    (absolute, cross-origin API URL, like Pages → Worker)
+ *   api-token http://localhost:8789 the API in AUTH_MODE=token (test token, in-memory PGlite)
  *
  * Locally the preinstalled Chromium at /opt/pw-browsers is used (never `playwright install`);
  * in CI, where that path doesn't exist, the browser comes from `npx playwright install chromium`.
@@ -17,8 +21,9 @@ const LOCAL_CHROMIUM = '/opt/pw-browsers/chromium';
 const executablePath = existsSync(LOCAL_CHROMIUM) ? LOCAL_CHROMIUM : undefined;
 const CI = !!process.env.CI;
 
-export const PORTS = { api: 8787, web: 5174, preview: 4174, legacy: 5173 } as const;
-const url = (port: number) => `http://localhost:${port}`;
+export { PORTS };
+/** The production web build lives outside the repo tree's `dist/` so it never races the `preview` build. */
+const PROD_OUT = '../../node_modules/.e2e/web-prod';
 
 /** Phone-sized Chromium: Pixel 7 profile (touch, mobile UA) at a 375 × 667 viewport. */
 const phone = {
@@ -64,6 +69,12 @@ export default defineConfig({
       use: { ...phone, baseURL: url(PORTS.preview), serviceWorkers: 'allow' },
     },
     {
+      // Phase 2: the production build (absolute API URL, lazy routes) against a token-mode API.
+      name: 'prod',
+      testMatch: /e2e\/prod\/.*\.spec\.ts$/,
+      use: { ...phone, baseURL: url(PORTS.prod), serviceWorkers: 'block' },
+    },
+    {
       name: 'legacy',
       testMatch: /e2e\/legacy\/.*\.spec\.ts$/,
       use: { ...phone, baseURL: url(PORTS.legacy), serviceWorkers: 'block' },
@@ -102,6 +113,38 @@ export default defineConfig({
       command: `npx vite build --logLevel warn && npx vite preview --port ${PORTS.preview} --strictPort`,
       cwd: 'apps/web',
       url: url(PORTS.preview),
+      reuseExistingServer: !CI,
+      timeout: 180_000,
+      stdout: 'ignore',
+      stderr: 'pipe',
+    },
+    {
+      name: 'api-token',
+      command: 'npx tsx src/server.ts',
+      cwd: 'apps/api',
+      url: `${url(PORTS.apiToken)}/api/health`,
+      env: {
+        PORT: String(PORTS.apiToken),
+        PGLITE_DATA_DIR: 'memory://',
+        VISION_MODE: 'mock',
+        NODE_ENV: 'test',
+        AUTH_MODE: 'token',
+        APP_ACCESS_TOKEN: E2E_ACCESS_TOKEN,
+        CORS_ORIGINS: url(PORTS.prod),
+      },
+      reuseExistingServer: !CI,
+      timeout: 90_000,
+      stdout: 'ignore',
+      stderr: 'pipe',
+    },
+    {
+      name: 'prod',
+      command:
+        `npx vite build --logLevel warn --outDir ${PROD_OUT} --emptyOutDir && ` +
+        `npx vite preview --port ${PORTS.prod} --strictPort --outDir ${PROD_OUT}`,
+      cwd: 'apps/web',
+      url: url(PORTS.prod),
+      env: { VITE_API_URL: url(PORTS.apiToken) },
       reuseExistingServer: !CI,
       timeout: 180_000,
       stdout: 'ignore',

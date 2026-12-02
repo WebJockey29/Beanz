@@ -40,6 +40,10 @@ jobs:
       - name: Build web + api
         run: npm run build
 
+      # Phase 2: the Cloudflare Worker bundle builds (wrangler deploy --dry-run; no account, no secrets).
+      - name: Build API Worker (dry run)
+        run: npm run build:worker -w @beanz/api
+
       - name: Model eval (baseline table, informational)
         run: npm run eval -w @beanz/model
 
@@ -60,3 +64,68 @@ jobs:
             playwright-report/
             test-results/
           retention-days: 14
+
+  # Phase 2: the API Worker entry (apps/api/src/worker.ts) under workerd (`wrangler dev --local`)
+  # against a real Postgres 16, in AUTH_MODE=token, checked by apps/api/scripts/smoke.mjs
+  # (health, 401s, CORS preflight, REST + sync writes, learnedParams refresh, duplicate merge).
+  # Throwaway database and test-only token: no repository secrets are used.
+  worker-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CI: 'true'
+      WRANGLER_SEND_METRICS: 'false'
+      DATABASE_URL: postgres://beanz:beanz@127.0.0.1:5432/beanz
+      SMOKE_TOKEN: ci-only-access-token-0123456789abcdef0123456789
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: beanz
+          POSTGRES_PASSWORD: beanz
+          POSTGRES_DB: beanz
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U beanz"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Migrate the database
+        run: npm run db:migrate
+
+      - name: Start the Worker locally (wrangler dev --local)
+        working-directory: apps/api
+        run: |
+          npx wrangler dev --local --port 8788 \
+            --var "DATABASE_URL:$DATABASE_URL" \
+            --var "APP_ACCESS_TOKEN:$SMOKE_TOKEN" \
+            --var "CORS_ORIGINS:http://localhost:5174" > wrangler-dev.log 2>&1 &
+          for i in $(seq 1 60); do
+            curl -sf http://localhost:8788/api/health && exit 0
+            sleep 1
+          done
+          cat wrangler-dev.log
+          exit 1
+
+      - name: Smoke test the Worker
+        env:
+          SMOKE_URL: http://localhost:8788
+          SMOKE_WRITE: '1'
+          SMOKE_ORIGIN: http://localhost:5174
+        run: node apps/api/scripts/smoke.mjs
+
+      - name: Worker log
+        if: always()
+        run: cat apps/api/wrangler-dev.log || true

@@ -2,6 +2,86 @@
 
 Owner: `e2e-tester`. Newest run first.
 
+## 2026-12-02: Phase 2 (go live): production build + token auth, machine merge, deletes, Worker
+
+- **Commit:** `1c6a144`, plus the uncommitted e2e/CI changes from this round (`playwright.config.ts`, `e2e/support/constants.ts`,
+  `e2e/support/fixtures.ts`, new `e2e/prod/token.spec.ts`, new `e2e/web/sync-phase2.spec.ts`, `.github/workflows/ci.yml`).
+- **Environment:** Node 22.23.5, npm 10.9.9, preinstalled Chromium, local Postgres 16, wrangler 4.164.0 (`--local`, workerd).
+- **Verdict: PASS with one minor bug (marked `test.fail()`).** Every Phase 2 journey works end to end. The new specs ran 3× on
+  2 workers (30/30) and 3× on 4 workers (30/30) with no flakes.
+
+### Results by layer
+
+| Layer | Command | Passed | Failed | Notes |
+|---|---|---|---|---|
+| Typecheck (workspaces) | `npm run typecheck` | 4/4 | 0 | |
+| Typecheck (e2e) | `npx tsc -p e2e/tsconfig.json` | ✓ | 0 | |
+| Unit: model / shared / api / web | `npm test` | 88 / 17 / 67 / 35 | 0 | |
+| Unit: legacy | 〃 | 16 | 0 | |
+| Build | `npm run build` | ✓ | 0 | web 51 precache entries (814 KiB, lazy routes); api `dist/server.js` |
+| Worker build | `npm run build:worker -w @beanz/api` | ✓ | 0 | dry run, 1218 KiB / 220 KiB gzip, no account needed |
+| Worker smoke (local) | `wrangler dev --local` + Postgres 16 + `scripts/smoke.mjs` (`SMOKE_WRITE=1`) | 10/10 checks | 0 | health, 401s, CORS preflight, REST + sync, learnedParams, merge |
+| E2E `prod` (new) | `npm run test:e2e` | 5 | 0 | production build ↔ token-mode API |
+| E2E `phone`: sync-phase2 (new) | 〃 | 4 (+1 expected fail) | 0 | merge + deletes win |
+| E2E everything else | 〃 | 159 | 0 | unchanged Phase 1 suite |
+| **E2E total** | | **169** (incl. 1 `test.fail`) | **0** | 1.9 min, 2 workers |
+| New specs, stability | `--repeat-each 3` (2 and 4 workers) | 30 + 30 | 0 | |
+| Prod real-wire test vs the **Worker** | `wrangler dev --local --port 8789` + Postgres, `--project=prod -g "real wire" --repeat-each 3` | 3 | 0 | ad hoc: real CORS preflights, 401 → sheet → code → sync on workerd |
+
+### What the new tests cover
+
+- **`prod` project** (`e2e/prod/token.spec.ts`): `vite build` with `VITE_API_URL=http://localhost:8789` served by `vite preview` on :4175
+  (output in `node_modules/.e2e/web-prod`, so it never races the `pwa` build). Each test gets a private token-mode API (real Hono app,
+  in-memory PGlite, `AUTH_MODE=token`, CORS for :4175); the browser's cross-origin calls are routed into it.
+  - `#token=` link: saved to `localStorage['beanz.accessToken']`, hash stripped, no history entry with the token; J1-lite syncs; every
+    call goes to the absolute API URL and carries `Bearer <token>` (health excepted).
+  - No code: the sheet opens over onboarding; the badge reads `locked` "Enter code"; J2 (fast + sour → finer) works locally; nothing reaches
+    the server and the sync loop stays paused. A wrong code shows "That code doesn't match", saves nothing, sends no sync. The right code
+    (pasted as the whole link with spaces) closes the sheet, drains the outbox kept while locked (machine + shot on the server, same machine id), and survives a reload.
+  - J7 offline with a token: pending offline, syncs on reconnect, survives a reload.
+  - Settings → This device: `saved` → Change with a wrong code keeps the old one → Forget (confirm sheet) → `none` and storage cleared →
+    the next write gets 401: sheet, `locked`, `required` → entering the code from Settings syncs the queued shot.
+  - Real wire: no routing, the shared `api-token` web server on :8789 (Node, `AUTH_MODE=token`). Real browser CORS preflights; the 401 is
+    readable cross-origin. Also run 3× against the Worker itself under `wrangler dev --local` with Postgres (see table).
+- **Duplicate-machine merge** (`e2e/web/sync-phase2.spec.ts`): A onboards and syncs. B's `/api` is cut off (connection refused, B only),
+  B onboards (its own Barista Express with `presetId: sage-barista-express`), logs a shot, reconnects. The server ends with one live machine
+  (A's); B's machine is a tombstone with `mergedIntoId` = A's id; B's shot and bag point at A's machine; B shows one machine, the shot in History,
+  and Brew "on your Barista Express"; A pulls the shot. **A device that has synced before** and adds a second Barista Express from the preset
+  picker keeps both (2 live machines, no `mergedIntoId`, survives a reload).
+- **Deletes win**: A deletes a shot → B, after its next sync, no longer shows it. B edits the shot offline (rating 3 → 5) while A deletes it;
+  B reconnects: its outbox empties, the shot stays gone on B, A and a fresh third device, and the server tombstone keeps A's data (rating 3).
+  *How A deletes:* the web app has **no delete-shot control** yet, so the test writes what the app's own `deleteRecord` writes (tombstone + outbox
+  entry in IndexedDB) and lets A's sync engine push it. B's stale edit is written the same way.
+
+### Bug (marked `test.fail()`)
+
+| # | Owner | Test | Repro / evidence |
+|---|---|---|---|
+| 5 | `frontend-ux` | `sync-phase2` "after a stale edit loses to a delete, B's badge does not report an error" | B edits a shot offline, A deletes it, B reconnects. The server rejects B's push as `deleted` (correct), the tombstone is applied (correct), but `apps/web/src/data/sync-engine.ts` (runOnce, step 4) adds **every** non-retryable rejection to `meta.flagged`, including `deleted`. B's badge turns red "1 not synced" ("Beanz will retry", which it never will) and Brew shows "1 change couldn't be saved to your account" until dismissed. CONTRACTS §4: `deleted` → remove from outbox and apply the tombstone, nothing to flag. Minor (nothing is lost), but it tells the owner something failed when the sync rule worked as designed. |
+
+### Unverified until the first real deploy
+
+- Neon itself (pooled endpoint, TLS + `channel_binding`, cold-start latency) and the real Cloudflare network/edge; the Worker was only run
+  under `wrangler dev --local` (workerd) against a local Postgres 16 without TLS.
+- Workers free-tier CPU limit (10 ms) under real traffic; `ctx.waitUntil` learnedParams refresh on the real runtime.
+- `deploy.yml` (Cloudflare API calls, `wrangler secret bulk`, Pages project creation, the `CORS_ORIGINS` / `VITE_API_BASE_URL` wiring
+  between the two). The deploy workflow sets `VITE_API_BASE_URL`; the e2e build uses `VITE_API_URL` (both are read by `lib/access.ts`).
+- The new CI `worker-smoke` job (Postgres service + `wrangler dev --local` + smoke) was reproduced locally command for command but has not
+  run on GitHub yet.
+- iPhone Home Screen app: separate storage from Safari, paste sheet on first launch, clipboard permission. Only Chromium at phone size is tested here.
+- HTTPS-only behaviour (secure-context APIs, mixed content) is not exercised: everything runs on http://localhost.
+
+### Phase 3 gaps (for the plan)
+
+- No **delete or edit shot** UI (History is read-only): the cross-device delete test has to write IndexedDB directly. Once a control exists,
+  switch `deleteOnA` to it.
+- The real label scan (`VISION_MODE=claude`) has no e2e yet; plan a recorded-response fixture so CI needs no API key, plus a key-guarded manual run.
+- `api-token` (:8789) is one shared account; the real-wire test tolerates leftovers from earlier repeats. Fine now; if more real-wire tests
+  are added, give each its own HTTP server (like `startHttpApi`) with a token config.
+- No test yet for a token **rotation** while a device is mid-sync (old token → 401 mid-outbox), or for `localStorage` blocked (the in-memory fallback).
+
+---
+
 ## 2026-12-02: Phase 1 final: bugs 1–4 fixed, J4 redesigned, flake found and fixed
 
 - **Commit:** `7de1665` (model fix `731d068`, web fixes `7de1665`), plus the uncommitted e2e changes from this round
