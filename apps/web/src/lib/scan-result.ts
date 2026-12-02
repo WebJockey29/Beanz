@@ -123,10 +123,13 @@ export function scanErrorKind(err: unknown): ScanErrorKind {
     case 422:
       return UNREADABLE_CODE.test(code) && !NOT_A_BAG_CODE.test(code) ? 'unreadable' : 'not_coffee';
     case 429:
-      return 'rate_limited';
+      // Only the daily scan limit waits for tomorrow; any other 429 is upstream overload (retryable).
+      return code === 'scan_limit_reached' || code === '' ? 'rate_limited' : 'upstream';
     case 501:
-    case 503:
       return 'not_set_up';
+    case 503:
+      // `scan_not_configured` (or no code: our own server) is permanent; a gateway/overload 503 is retryable.
+      return code === 'scan_not_configured' || code === '' ? 'not_set_up' : 'upstream';
     case 400:
       return 'bad_photo';
     default:

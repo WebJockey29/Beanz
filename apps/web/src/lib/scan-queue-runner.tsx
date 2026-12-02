@@ -12,7 +12,8 @@ import { useToast } from './toast';
  * when there is something to scan.
  *
  * Triggers: app start, `online`, any queue change, and a timed retry with backoff (30 s → 5 min)
- * while the phone is online but the server can't be reached. The timer stops while offline or
+ * while the phone is online but the server can't be reached or answers with a retryable error
+ * (502/504, gateway 503, upstream 429; capped, see `shouldGiveUpScanRetry`). The timer stops while offline or
  * while the server wants an access code (401).
  */
 export function ScanQueueRunner() {

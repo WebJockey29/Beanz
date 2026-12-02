@@ -1,5 +1,8 @@
 # Beanz test report
 
+> **Update (manager, re-verified):** the queued-scan 502 retry bug is fixed (`apps/web/src/lib/backoff.ts`, `scan-queue.ts`, `scan-result.ts`), and its `test.fail()` marker was removed. Full run: e2e **232/232**, unit tests 110/17/94(+1 skipped)/78/16. **Phase 5 polish verdict: PASS.**
+
+
 Owner: `e2e-tester`. Newest run first.
 
 ## 2026-12-02: Phase 5 polish: scan-later retry, edit a bean, finish a bag, per-record sync problems, install hint

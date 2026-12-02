@@ -9,6 +9,13 @@
  */
 export const SCAN_RETRY_MIN_MS = 30_000;
 export const SCAN_RETRY_MAX_MS = 5 * 60_000;
+/**
+ * A queued photo the server keeps refusing with a retryable error (502 `upstream_error`, other 5xx,
+ * upstream 429) is marked failed after this many attempts in a row, or once this long has passed
+ * since its first such failure, whichever comes first. 6 attempts ≈ 0 s, 30 s, 1, 2, 4, 5 min.
+ */
+export const SCAN_RETRY_MAX_ATTEMPTS = 6;
+export const SCAN_RETRY_MAX_TOTAL_MS = 30 * 60_000;
 
 export type Backoff = {
   schedule: (fn: () => void) => number;
@@ -61,12 +68,18 @@ export function createBackoff({ minMs = SCAN_RETRY_MIN_MS, maxMs = SCAN_RETRY_MA
 }
 
 /**
- * After a drain of the scan queue: retry on a timer only when the phone says it is online but the
- * server didn't answer (a network-level failure). Offline waits for the `online` event, a 401 for
- * the access code, a daily limit for tomorrow.
+ * After a drain of the scan queue: retry on a timer when the phone says it is online but the
+ * server didn't answer (a network-level failure) or answered with a retryable server error
+ * (`upstream`: 502, 504, a gateway 503, upstream 429). Offline waits for the `online` event, a 401
+ * for the access code, a daily limit for tomorrow.
  */
 export function scanRetryAction(stoppedBy: string | undefined, ctx: { online: boolean; locked: boolean }): 'retry' | 'wait' | 'reset' {
   if (!stoppedBy) return 'reset';
-  if (stoppedBy === 'offline' && ctx.online && !ctx.locked) return 'retry';
+  if ((stoppedBy === 'offline' || stoppedBy === 'upstream') && ctx.online && !ctx.locked) return 'retry';
   return 'wait';
+}
+
+/** A retryable server error on a queued photo: keep it pending, or give up after the cap. */
+export function shouldGiveUpScanRetry(attempts: number, firstFailedAt: number, now: number): boolean {
+  return attempts >= SCAN_RETRY_MAX_ATTEMPTS || now - firstFailedAt >= SCAN_RETRY_MAX_TOTAL_MS;
 }

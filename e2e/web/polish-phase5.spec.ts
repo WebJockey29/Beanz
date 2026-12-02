@@ -150,13 +150,6 @@ test.describe('scan later: retry with backoff while the server is down', () => {
   });
 
   test('server answers 502 (upstream_error), then recovers: the queued photo is retried on the timer and read', async ({ page }) => {
-    // BUG (owner: frontend-ux, apps/web/src/data/scan-queue.ts drainScanQueue + lib/backoff.ts scanRetryAction):
-    // only a network failure (status 0 → 'offline') keeps a queued photo pending and starts the backoff timer.
-    // A 502 `upstream_error` (CONTRACTS: "try again") — or any 5xx a down/overloaded server or gateway returns
-    // — maps to 'upstream' and marks the photo `failed` at once: toast "Beanz couldn't read your saved bag
-    // photo", no timed retry, even though the server recovers seconds later. Expected: 502/503-gateway/504
-    // (retryable server-side failures) stay pending and follow the 30 s → 5 min backoff.
-    test.fail();
     test.info().annotations.push({ type: 'allow-console-errors', description: 'the browser logs the scripted 502' });
     await page.clock.install();
     const s = await scanServer(page);

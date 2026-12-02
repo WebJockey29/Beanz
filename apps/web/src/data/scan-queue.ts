@@ -1,6 +1,7 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type { ScanResponse } from '@beanz/shared';
 import type { ScanErrorKind } from '../lib/scan-result';
+import { shouldGiveUpScanRetry } from '../lib/backoff';
 
 /**
  * "Save photo and scan later": compressed label photos taken offline wait here (own small
@@ -18,6 +19,9 @@ export interface QueuedScan {
   status: QueuedScanStatus;
   result?: ScanResponse;
   errorKind?: ScanErrorKind;
+  /** Retryable server errors (`upstream`) in a row, and when the first of them happened. */
+  retryAttempts?: number;
+  firstRetryAt?: number;
 }
 
 interface QueueSchema extends DBSchema {
@@ -97,13 +101,15 @@ export interface DrainResult {
   failed: QueuedScan[];
   /** Stopped early because the connection dropped again. */
   stillOffline: boolean;
-  /** Why the drain stopped early with photos still pending (offline / locked / rate_limited). */
+  /** Why the drain stopped early with photos still pending (offline / locked / rate_limited / upstream). */
   stoppedBy?: ScanErrorKind;
 }
 
 /**
  * Scan every pending photo in order. A network failure stops the drain (still offline) and
- * leaves the rest pending; any other error marks that photo failed with its error kind.
+ * leaves the rest pending; so does a retryable server error (`upstream`: 502/504, gateway 503,
+ * upstream 429) until that photo hits the retry cap (`shouldGiveUpScanRetry`), when it is marked
+ * failed. Any other error (413/415/422/400, …) marks that photo failed at once with its kind.
  */
 export async function drainScanQueue(
   scan: (blob: Blob, filename: string) => Promise<ScanResponse>,
@@ -123,6 +129,16 @@ export async function drainScanQueue(
         out.stillOffline = kind === 'offline';
         out.stoppedBy = kind;
         break;
+      }
+      if (kind === 'upstream') {
+        const now = Date.now();
+        const retryAttempts = (e.retryAttempts ?? 0) + 1;
+        const firstRetryAt = e.firstRetryAt ?? now;
+        if (!shouldGiveUpScanRetry(retryAttempts, firstRetryAt, now)) {
+          await updateQueuedScan(e.id, { retryAttempts, firstRetryAt });
+          out.stoppedBy = kind;
+          break;
+        }
       }
       await updateQueuedScan(e.id, { status: 'failed', errorKind: kind });
       out.failed.push({ ...e, status: 'failed', errorKind: kind });
