@@ -4,6 +4,7 @@ Owner: `e2e-tester`. Newest run first.
 
 ## 2026-12-02: Phase 2 (go live): production build + token auth, machine merge, deletes, Worker
 
+- **Update (manager, 2026-12-02, re-verified):** the `deleted`-rejection badge bug is fixed (`apps/web/src/data/sync-engine.ts`), delete-a-shot was added in History, and the `test.fail()` marker was removed. Full run: **e2e 169/169**, unit tests 88/17/67/37/16 all passing. **Phase 2 verdict: PASS.** Still unverified until the first real deploy: Neon, the Cloudflare runtime, deploy.yml wiring, and the iPhone token flow.
 - **Commit:** `1c6a144`, plus the uncommitted e2e/CI changes from this round (`playwright.config.ts`, `e2e/support/constants.ts`,
   `e2e/support/fixtures.ts`, new `e2e/prod/token.spec.ts`, new `e2e/web/sync-phase2.spec.ts`, `.github/workflows/ci.yml`).
 - **Environment:** Node 22.23.5, npm 10.9.9, preinstalled Chromium, local Postgres 16, wrangler 4.164.0 (`--local`, workerd).

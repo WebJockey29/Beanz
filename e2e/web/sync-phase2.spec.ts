@@ -247,13 +247,6 @@ test.describe('deletes win across devices', () => {
   });
 
   test('after a stale edit loses to a delete, B’s badge does not report an error (CONTRACTS §4: `deleted` = drop + apply tombstone)', async ({ page, api, browser }) => {
-    // BUG (owner: frontend-ux, apps/web/src/data/sync-engine.ts runOnce step 4): every
-    // non-retryable rejection is pushed to meta.flagged, including `deleted`. CONTRACTS §4 says a
-    // `deleted` rejection is just dropped from the outbox and the tombstone applied (deletes win,
-    // nothing for the person to fix). Today B's badge turns red "1 not synced" ("Beanz will
-    // retry", which it won't) and Brew shows "1 change couldn't be saved to your account" until
-    // dismissed. Remove test.fail() once `deleted` is no longer flagged.
-    test.fail();
     const { b, shotId } = await twoDevicesWithOneShot(page, api!, browser);
     b.state.cutOff = true;
     await localWrite(b.page, 'shots', shotId, { rating: 5 });

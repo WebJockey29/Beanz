@@ -1405,9 +1405,17 @@
 }
 
 .shot-row__main {
+  flex: 1;
   display: grid;
   gap: var(--space-1);
   min-width: 0;
+}
+
+/* Quiet trailing delete: full 44px target, pulled up so the row height doesn't change. */
+.shot-row__delete {
+  flex: none;
+  margin: calc(var(--space-2) * -1) calc(var(--space-2) * -1) calc(var(--space-2) * -1) 0;
+  color: var(--color-ink-muted);
 }
 
 .shot-row__line {

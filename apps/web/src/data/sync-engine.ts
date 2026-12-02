@@ -188,7 +188,12 @@ export class SyncEngine {
       for (const r of res.rejected) {
         const key = outboxKey(r.entity as EntityName, r.id);
         if (r.retryable) stuck.add(key);
-        else {
+        else if (r.code === 'deleted') {
+          // CONTRACTS §4: deletes win. Drop the entry (any version: a later local edit would be
+          // rejected the same way) and let the server tombstone in `changes` land. Nothing to flag.
+          await outbox.delete(key);
+          stuck.delete(key);
+        } else {
           await settle(key);
           stuck.delete(key);
           flaggedNow.push({ ...r, at: new Date().toISOString() });

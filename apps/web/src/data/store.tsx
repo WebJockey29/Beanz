@@ -186,6 +186,19 @@ export function DataProvider({ children, dbName }: { children: ReactNode; dbName
       await reload();
       schedRef.current?.soon();
     };
+    /** Refresh the machine's learned params cache (MODEL.md §3.6) so other devices start from it. */
+    const refreshLearned = async (d: Db, machineId: string) => {
+      try {
+        const machine = await d.get('machines', machineId);
+        if (machine && !machine.deletedAt) {
+          const all = { bags: await d.getAll('bags'), beans: await d.getAll('beans'), shots: await d.getAll('shots') };
+          const [{ relearn }, { updateMachine }] = await Promise.all([import('./brew'), loadRepo()]);
+          await updateMachine(d, machine.id, { learnedParams: relearn(machine, all) });
+        }
+      } catch {
+        // A learning failure must never lose the shot; predict() recomputes from shots anyway.
+      }
+    };
     const currentBagFor = async (d: Db, machineId: string, beanId: string) => {
       const bags = (await d.getAll('bags')).filter((b) => !b.deletedAt && b.beanId === beanId && b.machineId === machineId && !b.finishedAt);
       bags.sort(byCreated);
@@ -245,25 +258,20 @@ export function DataProvider({ children, dbName }: { children: ReactNode; dbName
       },
       async logShot(fields) {
         const d = await db();
-        const { createShot, updateMachine } = await loadRepo();
+        const { createShot } = await loadRepo();
         const shot = await createShot(d, fields);
-        // Refresh the machine's learned params cache (MODEL.md §3.6) so other devices start from it.
-        try {
-          const machine = await d.get('machines', fields.machineId);
-          if (machine && !machine.deletedAt) {
-            const all = { bags: await d.getAll('bags'), beans: await d.getAll('beans'), shots: await d.getAll('shots') };
-            const { relearn } = await import('./brew');
-            await updateMachine(d, machine.id, { learnedParams: relearn(machine, all) });
-          }
-        } catch {
-          // A learning failure must never lose the shot; predict() recomputes from shots anyway.
-        }
+        await refreshLearned(d, fields.machineId);
         await after();
         return shot;
       },
       async removeShot(id) {
+        const d = await db();
         const { deleteRecord } = await loadRepo();
-        await deleteRecord(await db(), 'shots', id);
+        const shot = await d.get('shots', id);
+        await deleteRecord(d, 'shots', id);
+        // The deleted shot no longer teaches the model: refresh the cache; Brew's recommendation
+        // recomputes from the remaining (live) shots on reload.
+        if (shot) await refreshLearned(d, shot.machineId);
         await after();
       },
       async skipOnboarding() {
