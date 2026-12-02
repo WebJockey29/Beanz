@@ -37,11 +37,14 @@ Status legend: **[implemented]** exists and is tested · **[planned]** designed 
 | 404 | `not_found` | Unknown route, or record missing / deleted / not yours |
 | 409 | `already_exists` | Create with an `id` that already exists |
 | 413 | `payload_too_large` | Image over `SCAN_MAX_BYTES`, or sync push over 500 records |
-| 415 | `unsupported_media_type` | Scan not multipart, or file isn't a real JPEG/PNG/WebP/HEIC |
+| 415 | `unsupported_media_type` | Scan not multipart, file isn't a real JPEG/PNG/WebP/HEIC, HEIC in `claude` mode, or a damaged image |
+| 422 | `not_a_coffee_bag` | Scan: the photo isn't a coffee bag label. Offer "retake" |
+| 429 | `scan_limit_reached` | Scan: `SCAN_DAILY_LIMIT` real scans used today (UTC). `details: { limit, resetsAt }` |
 | 500 | `internal` | Unexpected; details are logged server-side only |
-| 501 | `not_implemented` | Feature behind a flag not built yet (e.g. `VISION_MODE=claude`) |
-| 502 | `upstream_error` | (phase 3) vision provider failed after retry |
+| 501 | `not_implemented` | Feature behind a flag not built yet |
+| 502 | `upstream_error` | Scan: the vision model failed after one retry (timeout, busy, refusal, unusable output). Retryable |
 | 503 | `service_unavailable` | Database unreachable (health check) |
+| 503 | `scan_not_configured` | Scan: `VISION_MODE=claude` but no (valid) `ANTHROPIC_API_KEY`. Not retryable: offer manual entry |
 
 The typed client throws `ApiError { status, code, message, details }`; `status === 0`
 (`code: 'network_error'`) means offline → queue and retry.
@@ -110,6 +113,21 @@ and new machine when a shot moves) and stores it in `machines.learnedParams`:
 | `scanImageRef` | string \| null | opaque ref to a stored, EXIF-stripped image (if kept) |
 | `extractionConfidence` | `{ [field]: 0..1 }` \| null | from the scan |
 | `isDecaf` | boolean (optional in the type) | default `false`; the server always returns it. Feeds the bean prior (`docs/MODEL.md` §3.4) |
+| `producer` | string \| null | ≤ 160 (farm, washing station, cooperative) |
+| `altitudeRangeM` | `[min, max]` int \| null | 0–5000 m each, min ≤ max; `altitudeM` is the midpoint |
+| `species` | `arabica` `robusta` `arabica_robusta` `other` \| null | |
+| `robustaPct` | int \| null | 0–100 |
+| `roastDegree` | number \| null | 0–200, printed roast-degree number; scale in `roastDegreeScale` |
+| `roastDegreeScale` | `agtron` `colorette` `other` \| null | |
+| `roastLevelBasis` | `stated` `colour_or_scale` `roast_degree` `none` \| null | what `roastLevel` rests on |
+| `bestBeforeDate` | `YYYY-MM-DD` \| null | |
+| `isBlend` | boolean \| null | null = unknown |
+| `intendedUse` | `espresso` `filter` `omni` `other` \| null | roaster's intended brew method |
+| `netWeightG` | int \| null | 1–100000 g |
+
+The eleven fields from `producer` on are the **extraction v1 fields** (`docs/MODEL.md` §6.1, migration
+`0005`). Like the round-2 fields they are `.optional()` in every schema, default `null`, and the
+server always returns them; an absent key in a sync push keeps the stored value.
 
 ### Bag (`bags`) [implemented]
 
@@ -192,7 +210,9 @@ await api.machines.create(body);   // or queue it for sync with deletedAt: null
 Drizzle Kit, versioned SQL in `apps/api/drizzle/` (`0000_init.sql`, `0001_list_indexes.sql`,
 `0002_decaf_frozen_secondary.sql` (adds `beans.is_decaf`, `bags.frozen` (both `boolean NOT NULL DEFAULT false`)
 and `shots.secondary_setting` (`double precision NULL`)), `0003_machine_preset_merge.sql` (adds
-`machines.preset_id text NULL`, `machines.merged_into_id uuid NULL`), …). Edit
+`machines.preset_id text NULL`, `machines.merged_into_id uuid NULL`), `0004_scan_usage.sql` (table
+`scan_usage (user_id, day date, count)`, PK `(user_id, day)`: the daily scan counter; not synced),
+`0005_bean_extraction_fields.sql` (the eleven nullable extraction v1 columns on `beans`), …). Edit
 `apps/api/src/db/schema.ts` → `npm run db:generate` → commit the new SQL. Migrations are
 forward-only; never edit an applied one.
 
@@ -205,9 +225,13 @@ Base path `/api`. All bodies JSON unless stated.
 ### `GET /api/health` [implemented]
 
 ```json
-200 { "status": "ok", "version": "0.1.0", "db": "pglite", "visionMode": "mock", "time": "2026-12-01T18:05:51.034Z" }
+200 { "status": "ok", "version": "0.1.0", "db": "pglite", "visionMode": "mock", "scanReady": true, "time": "2026-12-01T18:05:51.034Z" }
 503 { "error": { "code": "service_unavailable", "message": "Database unavailable" } }
 ```
+
+`scanReady` (optional; absent on older servers) is `false` when `visionMode` is `claude` but no
+`ANTHROPIC_API_KEY` is configured: `/api/scan` would answer 503 `scan_not_configured`, so the app can
+offer manual entry before the user takes a photo.
 
 ### Machines [implemented — the reference CRUD pattern]
 
@@ -280,26 +304,65 @@ POST /api/shots
 Typed client: `api.beans|bags|shots.{list(query), get(id), create(body), update(id, patch), delete(id)}`;
 `list` returns `{ items, nextCursor }`.
 
-### `POST /api/scan` [implemented in mock mode]
+### `POST /api/scan` [implemented: `mock` and `claude` modes]
 
-`multipart/form-data`, field **`image`**: JPEG, PNG, WebP or HEIC/HEIF, ≤ `SCAN_MAX_BYTES`
-(default 8 MiB). The type is checked by magic bytes, not just the declared MIME. The result is
-**not saved**: the client shows it for confirmation, then creates the Bean (`source: 'scan'`).
+`multipart/form-data`, field **`image`**. The result is **not saved**: the client shows it for
+confirmation, then creates the Bean (`source: 'scan'`). The image is never stored or logged.
+
+**Who does what with the image**
+
+| Step | Web app (required) | Server |
+|---|---|---|
+| Format | Re-encode every photo to **JPEG** through a canvas (`apps/web/src/lib/image.ts`), long edge ~1600 px, quality ~0.85 (≈0.2–0.8 MB) | Checks magic bytes, not just the declared MIME. `claude` mode accepts JPEG/PNG/WebP only: **HEIC/HEIF → 415** (Workers can't convert it). `mock` mode still accepts HEIC |
+| Size | Stay well under 3.75 MiB | `SCAN_MAX_BYTES` (8 MiB) → 413; in `claude` mode also > 3.75 MiB → 413 (Claude's 5 MB base64 per-image limit) |
+| Metadata | The canvas re-encode drops EXIF/GPS and applies the orientation | **Always** strips EXIF/GPS/XMP/IPTC/comments again at byte level (JPEG APP1/APP3–13/APP15/COM, PNG eXIf/text chunks, WebP EXIF/XMP) before sending; pixels untouched. A raw (not re-encoded) JPEG loses its orientation tag |
+
+**Modes** (`VISION_MODE`): `mock` returns the fixture below (no network, no cost; used by e2e).
+`claude` sends the image to the Claude Messages API (model `VISION_MODEL`, default `claude-opus-5-5`)
+with the extraction spec from `@beanz/model` (`BEAN_EXTRACTION`: system prompt, user prompt with
+`{{today}}` = server UTC date, JSON output constrained to its schema via structured outputs), then
+`normalise(raw, { today })`. Unset `VISION_MODE` = `claude` if a key is set, else `mock`; production
+sets `claude` (wrangler.toml), so a missing key is a 503, never fake data.
 
 ```json
-200 { "mode": "mock",
-      "profile": { "roaster": "Mock Roasters", "name": "Ethiopia Yirgacheffe Konga", "origin": "Ethiopia",
-                   "region": "Yirgacheffe", "altitudeM": 1950, "variety": "Heirloom", "process": "washed",
-                   "roastLevel": "light", "roastDate": "2026-11-20", "tastingNotes": ["jasmine", "bergamot", "peach"] },
-      "confidence": { "roaster": 0.97, "name": 0.93, "origin": 0.99, "region": 0.9, "altitudeM": 0.72,
-                      "variety": 0.6, "process": 0.88, "roastLevel": 0.55, "roastDate": 0.81, "tastingNotes": 0.85 },
-      "warnings": ["Mock extraction: VISION_MODE=mock, the image was not analysed."] }
+200 { "mode": "claude",
+      "profile": { "roaster": "Square Mile Coffee Roasters", "name": "Konga", "origin": "Ethiopia", "region": "Yirgacheffe",
+                   "altitudeM": 1950, "variety": "Heirloom", "process": "washed", "roastLevel": "light",
+                   "roastDate": "2026-11-20", "tastingNotes": ["jasmine", "bergamot", "peach"],
+                   "producer": "Konga Washing Station", "altitudeRangeM": [1800, 2100], "species": "arabica",
+                   "robustaPct": 0, "roastDegree": 78, "roastDegreeScale": "agtron", "roastLevelBasis": "stated",
+                   "bestBeforeDate": null, "isBlend": false, "intendedUse": "filter", "netWeightG": 250, "isDecaf": false },
+      "confidence": { "roaster": 0.97, "name": 0.95, "…": "one 0–1 number per profile key" },
+      "evidence": { "roastLevel": "LIGHT ROAST", "roastDate": "Roasted on 20/11/26", "bestBeforeDate": null, "…": "…" },
+      "checkThis": ["species", "robustaPct"],
+      "warnings": [] }
 ```
 
-Errors: 400 (missing `image`/empty), 413, 415, 501 (`VISION_MODE=claude` until phase 3),
-502 `upstream_error` (phase 3). Every `profile` field may be `null`; `confidence` keys match
-`profile` keys. Phase 3: strip EXIF/GPS, call Claude vision with the schema/prompt from
-`packages/model/src/extraction`, validate with `ScanResponse`.
+- `profile` = `BeanDraft`: every field may be `null` (`tastingNotes` `[]`). It includes the extraction
+  v1 fields and `isDecaf` (`null` = label doesn't say; save as `false`). `confidence` has exactly the
+  `profile` keys (`roastLevelBasis` shares `roastLevel`'s).
+- `evidence` (optional): the label text each field was read from, verbatim, keyed by profile field.
+  Show it as `Read: "…"` under flagged fields.
+- `checkThis` (optional): profile fields that have a value but confidence < 0.6. Flag them "Check this".
+- `warnings`: human-readable notes (e.g. a best-before that has passed). Show on the review screen.
+- A field that still fails the Bean contract after `normalise` is dropped (`null`, confidence 0, plus a
+  warning) rather than failing the scan.
+
+**Errors**
+
+| HTTP | `code` | When / what the app should do |
+|---|---|---|
+| 400 | `validation_error` | missing or empty `image` |
+| 413 | `payload_too_large` | over `SCAN_MAX_BYTES`, or over 3.75 MiB in `claude` mode → re-encode smaller |
+| 415 | `unsupported_media_type` | not multipart / not an image / damaged file / HEIC in `claude` mode (`details.accepted` lists the types) → send JPEG |
+| 422 | `not_a_coffee_bag` | the model says it isn't a coffee bag label → "retake" |
+| 429 | `scan_limit_reached` | `SCAN_DAILY_LIMIT` (default 50) real scans per user per UTC day; `details: { limit, resetsAt }` → manual entry |
+| 502 | `upstream_error` | timeout (30 s per attempt), 429/5xx/overloaded after **one** retry with backoff, refusal, or unusable output → "try again" |
+| 503 | `scan_not_configured` | no key, or the key was rejected (401/403/402) → manual entry; not retryable |
+
+Only scans that reach the model count toward the daily cap; failures that cost nothing (bad key,
+429/overloaded) are refunded. Logs carry the outcome, upstream request id, model, token counts and
+timing, never the key or the image.
 
 ### `POST /api/sync` [implemented for all four entities; see §4]
 

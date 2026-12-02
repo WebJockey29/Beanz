@@ -10,6 +10,7 @@ import { healthRoutes } from './routes/health';
 import { machineRoutes } from './routes/machines';
 import { scanRoutes } from './routes/scan';
 import { syncRoutes } from './routes/sync';
+import type { VisionClient } from './vision/claude';
 
 export interface AppDeps {
   db: Db;
@@ -20,6 +21,8 @@ export interface AppDeps {
    * entry passes `ctx.waitUntil`; when absent (Node, tests) the work is awaited before responding.
    */
   background?: (task: Promise<unknown>) => void;
+  /** Overrides the Claude vision client built from config (tests inject one with a fake fetch). */
+  vision?: VisionClient;
 }
 
 export type AppEnv = { Variables: AuthVars & { deps: AppDeps } };

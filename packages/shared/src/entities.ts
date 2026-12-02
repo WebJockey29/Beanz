@@ -135,6 +135,26 @@ export const PROCESSES = ['washed', 'natural', 'honey', 'anaerobic', 'wet_hulled
 export const Process = z.enum(PROCESSES);
 export type Process = z.infer<typeof Process>;
 
+/** Label-extraction v1 fields (docs/MODEL.md §6.1). */
+export const SPECIES = ['arabica', 'robusta', 'arabica_robusta', 'other'] as const;
+export const Species = z.enum(SPECIES);
+export type Species = z.infer<typeof Species>;
+
+export const ROAST_DEGREE_SCALES = ['agtron', 'colorette', 'other'] as const;
+export const RoastDegreeScale = z.enum(ROAST_DEGREE_SCALES);
+export type RoastDegreeScale = z.infer<typeof RoastDegreeScale>;
+
+/** What `roastLevel` rests on: printed roast words, a colour/scale descriptor, a roast-degree number, or nothing. */
+export const ROAST_LEVEL_BASES = ['stated', 'colour_or_scale', 'roast_degree', 'none'] as const;
+export const RoastLevelBasis = z.enum(ROAST_LEVEL_BASES);
+export type RoastLevelBasis = z.infer<typeof RoastLevelBasis>;
+
+export const INTENDED_USES = ['espresso', 'filter', 'omni', 'other'] as const;
+export const IntendedUse = z.enum(INTENDED_USES);
+export type IntendedUse = z.infer<typeof IntendedUse>;
+
+const AltitudeM = z.number().int().min(0).max(5000);
+
 export const BEAN_SOURCES = ['scan', 'manual', 'import'] as const;
 export const BeanSource = z.enum(BEAN_SOURCES);
 export type BeanSource = z.infer<typeof BeanSource>;
@@ -164,6 +184,26 @@ const beanFieldsShape = {
    * server stores false when absent on create, and always returns it.
    */
   isDecaf: z.boolean().optional(),
+  // Extraction v1 fields (all nullable; optional in the type so older clients and cached records
+  // stay valid; the server stores null when absent and always returns them).
+  producer: z.string().trim().max(160).nullable().optional(),
+  /** [min, max] growing altitude in metres; min = max for a single value. `altitudeM` is the midpoint. */
+  altitudeRangeM: z
+    .tuple([AltitudeM, AltitudeM])
+    .refine(([lo, hi]) => lo <= hi, 'altitudeRangeM must be [min, max]')
+    .nullable()
+    .optional(),
+  species: Species.nullable().optional(),
+  /** Robusta share of the blend, 0–100. */
+  robustaPct: z.number().int().min(0).max(100).nullable().optional(),
+  /** Printed roast-degree number (e.g. Agtron 58); its scale is `roastDegreeScale`. */
+  roastDegree: z.number().min(0).max(200).nullable().optional(),
+  roastDegreeScale: RoastDegreeScale.nullable().optional(),
+  roastLevelBasis: RoastLevelBasis.nullable().optional(),
+  bestBeforeDate: IsoDate.nullable().optional(),
+  isBlend: z.boolean().nullable().optional(),
+  intendedUse: IntendedUse.nullable().optional(),
+  netWeightG: z.number().int().min(1).max(100_000).nullable().optional(),
 };
 
 export const BeanFields = z.object(beanFieldsShape);

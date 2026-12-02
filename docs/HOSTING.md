@@ -71,11 +71,37 @@ secret**. Add these four (name exactly as written):
 | `DATABASE_URL` | the Neon connection string from step 1.3 |
 | `APP_ACCESS_TOKEN` | the access token from step 3 |
 
-Later (phase 3, real label scanning): `ANTHROPIC_API_KEY`, created at console.anthropic.com with
-a **monthly spend limit** set. Not needed now.
+Optional fifth secret, for real label scanning: `ANTHROPIC_API_KEY` (step 4a). Without it the app
+works, and the scan screen says "scanning isn't set up yet" and offers manual entry.
 
 Optional repository **variables** (same page, *Variables* tab): `PAGES_PROJECT` (default
 `beanz`), `EXTRA_CORS_ORIGINS` (only if you add your own domain later, e.g. `https://beanz.example.com`).
+
+### 4a. Anthropic API key (label scanning)
+
+1. Go to **console.anthropic.com** (the Claude Console) and sign up. Add a payment method under
+   **Settings → Billing** and buy a small amount of credit (e.g. $5–10). Scans stop when the credit
+   runs out; nothing is charged beyond it unless you turn on auto-reload.
+2. **Settings → Limits**: set a **monthly spend limit** (e.g. $10). This is the hard ceiling.
+3. **Settings → API Keys → Create Key**, name it `beanz`. Copy it (shown only once; starts `sk-ant-`).
+4. GitHub → **Settings → Secrets and variables → Actions → New repository secret**: name
+   `ANTHROPIC_API_KEY`, value the key. The next deploy copies it to the Worker as a secret.
+5. Check: `https://beanz-api.<subdomain>.workers.dev/api/health` shows `"scanReady": true`. Scan a bag.
+
+**Cost per scan** (rough, not yet measured live): the default model is Claude Opus 5.5 ($4 per million
+input tokens, $20 per million output tokens). One scan is about 5–7k input tokens (photo ~1.5k, prompt
+and schema ~4–5k) and 1–2.5k output tokens (the model's reasoning plus the JSON), so roughly
+**4–8 US cents per scan**: a bag a week is well under $1/month. The Worker log prints the token counts
+of every scan (`[api] scan ok: … in=… out=…`), so the real figure is easy to check. A cheaper model
+can be tried with the `VISION_MODEL` variable (e.g. `claude-haiku-5-5`, around a tenth of the cost),
+at some risk to accuracy on hard labels.
+
+**Abuse guard:** each user gets at most `SCAN_DAILY_LIMIT` real scans per UTC day (default 50, set in
+`apps/api/wrangler.toml`; 0 turns scanning off). Worst case at the default: about $3–4 a day, still
+capped by your Console spend limit. Only someone with your access token can scan at all.
+
+**Rotate or revoke:** delete the key in the Console (scans then answer "not set up"), create a new one,
+update the GitHub secret, re-run **Actions → Deploy**.
 
 ### 5. First deploy
 
@@ -112,7 +138,7 @@ If it fails, the step name tells you what is missing: "No workers.dev subdomain"
 | Cloudflare Workers (API) | 100,000 requests/day, 10 ms CPU per request | Requests above the limit fail until the daily reset (00:00 UTC). **No charge.** | Workers Paid **$5/month**: 10 M requests/month, 30 s CPU |
 | Cloudflare Pages (web) | Unlimited visits and bandwidth, 500 deploys/month | Further deploys wait for next month | Pages Pro $20/month (not needed) |
 | Neon (database) | 0.5 GB storage, about 100 compute-hours/month, sleeps after 5 min idle (first request after sleep ~0.5–1 s slower) | The database pauses until next month. **No charge.** | Launch plan, usage-based (~$5+/month) |
-| Anthropic (phase 3) | Pay per scan (cents) | Stops at your spend limit | — |
+| Anthropic (label scans) | Pay per scan (~4–8 cents with Opus 5.5) | Scans fail ("not set up") at your spend limit or when credit runs out | — |
 
 Realistic single-user use (a few dozen shots and syncs a day) is far below every limit. Nothing is
 charged unless you add a payment method and upgrade. What would push you to paid: many users
@@ -130,7 +156,8 @@ charged unless you add a payment method and upgrade. What would push you to paid
 |---|---|
 | `apps/api/src/worker.ts` | Workers entry: `createWorker(connect)` → per-request `createApp(deps)` |
 | `apps/api/src/db/postgres.ts` | postgres.js + Drizzle; shared by Node, `db:migrate` and the Worker; strips libpq-only URL params |
-| `apps/api/wrangler.toml` | Worker name `beanz-api`, `nodejs_compat`, vars (`AUTH_MODE=token`, `VISION_MODE=mock`, `CORS_ORIGINS`) |
+| `apps/api/wrangler.toml` | Worker name `beanz-api`, `nodejs_compat`, vars (`AUTH_MODE=token`, `VISION_MODE=claude`, `SCAN_DAILY_LIMIT`, `CORS_ORIGINS`) |
+| `apps/api/src/vision/` | Claude vision client (`claude.ts`, official SDK), EXIF stripping, daily scan quota |
 | `apps/api/.dev.vars.example` | Local `wrangler dev` vars (copy to `.dev.vars`, gitignored) |
 | `apps/api/scripts/smoke.mjs` | Smoke test of a running API (read-only by default; `SMOKE_WRITE=1` for local DBs) |
 | `.github/workflows/deploy.yml` | Deploy pipeline (this runbook's step 5) |
@@ -204,12 +231,29 @@ and the deploy workflow's Cloudflare API calls.
 | `DATABASE_URL` | **secret**, required | optional (PGlite when unset) | – | Neon pooled string |
 | `APP_ACCESS_TOKEN` | **secret**, required | only with `AUTH_MODE=token` | – | ≥ 32 chars |
 | `AUTH_MODE` | `token` (wrangler.toml) | `dev` | – | Worker refuses `dev` unless `ALLOW_DEV_AUTH=1` (local only) |
-| `ANTHROPIC_API_KEY` | **secret**, phase 3 | phase 3 | – | Never sent to the browser |
-| `VISION_MODE` | `mock` now, `claude` in phase 3 | `mock` | – | |
+| `ANTHROPIC_API_KEY` | **secret**, optional (no key → scan 503 `scan_not_configured`) | optional | – | Never sent to the browser, never logged |
+| `VISION_MODE` | `claude` (wrangler.toml) | unset → `claude` with a key, else `mock`; e2e forces `mock` | – | |
+| `VISION_MODEL` | default `claude-opus-5-5` | same | – | Any Claude model id with vision + structured outputs |
+| `VISION_EFFORT` | default `low` | same | – | `low`/`medium`/`high` reasoning effort |
+| `VISION_TIMEOUT_MS` | default 30000 | same | – | Per attempt; one retry |
+| `SCAN_DAILY_LIMIT` | `50` (wrangler.toml) | default 50 | – | Real scans per user per UTC day |
 | `CORS_ORIGINS` | set by the deploy workflow (Pages origin + `EXTRA_CORS_ORIGINS`) | localhost | – | |
 | `SCAN_MAX_BYTES` | 8 MiB (wrangler.toml) | optional | – | |
 | `PORT`, `PGLITE_DATA_DIR`, `MIGRATE_ON_START` | ignored | Node only | – | |
 | `VITE_API_BASE_URL` | – | – | Worker URL (set by the workflow) | Empty = same origin (dev proxy) |
+
+### Label scanning on Workers
+
+- **Official SDK** (`@anthropic-ai/sdk` 1.10.0): it supports Cloudflare Workers (fetch only). Verified
+  here under `wrangler dev --local` (workerd): with a fake key the real API answered 401 and the route
+  mapped it to 503 `scan_not_configured`, the key absent from the log. The SDK roughly doubles the
+  bundle (`build:worker`: ~416 KB gzip, free limit 3 MB).
+- The deploy workflow already passes `ANTHROPIC_API_KEY` into the Worker's secrets when the GitHub
+  secret exists; nothing else to switch on.
+- Timeout 30 s per attempt and one SDK retry (429/5xx/529 overloaded/timeouts, backoff honouring
+  `retry-after`): worst case ~65 s. Waiting on fetch doesn't count against Workers' CPU limit.
+- No image codecs on Workers: HEIC is rejected (the web app always sends JPEG), and EXIF is stripped
+  at byte level without decoding.
 
 ### Fallback and upgrade path
 

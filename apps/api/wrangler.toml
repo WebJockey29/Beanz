@@ -3,7 +3,8 @@
 # GitHub Actions secrets with `wrangler secret bulk`):
 #   DATABASE_URL       Neon connection string (pooled endpoint, ?sslmode=require)
 #   APP_ACCESS_TOKEN   long random owner token (AUTH_MODE=token)
-#   ANTHROPIC_API_KEY  phase 3 (VISION_MODE=claude)
+#   ANTHROPIC_API_KEY  label scanning (VISION_MODE=claude); without it /api/scan answers 503
+#                      `scan_not_configured` and the app offers manual entry
 # Local run: copy .dev.vars.example to .dev.vars (gitignored), then `npm run dev:worker -w @beanz/api`.
 name = "beanz-api"
 main = "src/worker.ts"
@@ -15,7 +16,11 @@ preview_urls = false
 
 [vars]
 AUTH_MODE = "token"
-VISION_MODE = "mock"
+# Real label reading. Needs the ANTHROPIC_API_KEY secret (docs/HOSTING.md step 4); never fake data in production.
+VISION_MODE = "claude"
+# Optional: VISION_MODEL (default claude-opus-5-5), VISION_EFFORT (default low), VISION_TIMEOUT_MS (30000).
+# Real scans per user per UTC day (cost guard).
+SCAN_DAILY_LIMIT = "50"
 # Browser origins allowed by CORS. The deploy workflow replaces this with the Pages origin
 # (`--var CORS_ORIGINS:https://<project>.pages.dev`). Add a custom domain here or in the workflow.
 CORS_ORIGINS = "http://localhost:5174"

@@ -1,5 +1,8 @@
 import { z } from 'zod';
 
+/** Default label-reading model (see docs/DECISIONS.md / HOSTING.md; override with VISION_MODEL). */
+export const DEFAULT_VISION_MODEL = 'claude-opus-5-5';
+
 const bool = z
   .enum(['1', '0', 'true', 'false', 'yes', 'no'])
   .transform((v) => v === '1' || v === 'true' || v === 'yes');
@@ -24,9 +27,21 @@ const EnvSchema = z.object({
   AUTH_MODE: z.enum(['dev', 'token']).default('dev'),
   /** Long random secret (≥ 32 chars) required when AUTH_MODE=token. Worker secret, never committed. */
   APP_ACCESS_TOKEN: z.string().optional(),
-  /** 'mock' returns a fixture extraction; 'claude' calls the vision model (phase 3). */
-  VISION_MODE: z.enum(['mock', 'claude']).default('mock'),
+  /**
+   * 'mock' returns a fixture extraction; 'claude' calls the Claude vision model.
+   * Unset: 'claude' when ANTHROPIC_API_KEY is set, else 'mock'. Production sets 'claude' explicitly
+   * (wrangler.toml), so a missing key there is a 503 "scanning not set up", never fake data.
+   */
+  VISION_MODE: z.enum(['mock', 'claude']).optional(),
   ANTHROPIC_API_KEY: z.string().optional(),
+  /** Claude model id for label reading. */
+  VISION_MODEL: z.string().default(DEFAULT_VISION_MODEL),
+  /** Reasoning effort for the label read (Opus 5.5 always thinks; effort is the cost/latency control). */
+  VISION_EFFORT: z.enum(['low', 'medium', 'high']).default('low'),
+  /** Per-attempt timeout of the vision call (ms); there is one retry. */
+  VISION_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120_000).default(30_000),
+  /** Real scans per user per UTC day (cost guard on a public URL). 0 disables scanning. */
+  SCAN_DAILY_LIMIT: z.coerce.number().int().min(0).default(50),
   SCAN_MAX_BYTES: z.coerce.number().int().positive().default(8 * 1024 * 1024),
 });
 
@@ -41,6 +56,10 @@ export type Config = {
   appAccessToken: string | undefined;
   visionMode: 'mock' | 'claude';
   anthropicApiKey: string | undefined;
+  visionModel: string;
+  visionEffort: 'low' | 'medium' | 'high';
+  visionTimeoutMs: number;
+  scanDailyLimit: number;
   scanMaxBytes: number;
 };
 
@@ -77,13 +96,17 @@ export function loadConfig(env: Record<string, unknown> = process.env): Config {
       .filter(Boolean),
     authMode: e.AUTH_MODE,
     appAccessToken: e.APP_ACCESS_TOKEN,
-    visionMode: e.VISION_MODE,
+    visionMode: e.VISION_MODE ?? (e.ANTHROPIC_API_KEY ? 'claude' : 'mock'),
     anthropicApiKey: e.ANTHROPIC_API_KEY,
+    visionModel: e.VISION_MODEL,
+    visionEffort: e.VISION_EFFORT,
+    visionTimeoutMs: e.VISION_TIMEOUT_MS,
+    scanDailyLimit: e.SCAN_DAILY_LIMIT,
     scanMaxBytes: e.SCAN_MAX_BYTES,
   };
 }
 
 /** Config for tests: in-memory DB, mock vision, no env leakage. */
 export function testConfig(overrides: Partial<Config> = {}): Config {
-  return { ...loadConfig({ PGLITE_DATA_DIR: 'memory://' }), nodeEnv: 'test', ...overrides };
+  return { ...loadConfig({ PGLITE_DATA_DIR: 'memory://', VISION_MODE: 'mock' }), nodeEnv: 'test', ...overrides };
 }

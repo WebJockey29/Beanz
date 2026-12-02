@@ -18,6 +18,10 @@ export interface WorkerEnv {
   CORS_ORIGINS?: string;
   VISION_MODE?: string;
   ANTHROPIC_API_KEY?: string;
+  VISION_MODEL?: string;
+  VISION_EFFORT?: string;
+  VISION_TIMEOUT_MS?: string;
+  SCAN_DAILY_LIMIT?: string;
   SCAN_MAX_BYTES?: string;
   /** Local `wrangler dev` only: '1' permits AUTH_MODE=dev (no token). Never set it in production. */
   ALLOW_DEV_AUTH?: string;

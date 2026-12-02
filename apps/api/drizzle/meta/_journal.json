@@ -29,6 +29,20 @@
       "when": 1796194307426,
       "tag": "0003_machine_preset_merge",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796207410878,
+      "tag": "0004_scan_usage",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796207623753,
+      "tag": "0005_bean_extraction_fields",
+      "breakpoints": true
     }
   ]
 }

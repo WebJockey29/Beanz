@@ -7,3 +7,7 @@ APP_ACCESS_TOKEN=
 # AUTH_MODE=dev
 # ALLOW_DEV_AUTH=1
 CORS_ORIGINS=http://localhost:5174
+# Label scanning: wrangler.toml sets VISION_MODE=claude. Without a key /api/scan answers 503; for
+# offline work set VISION_MODE=mock here instead.
+# ANTHROPIC_API_KEY=
+# VISION_MODE=mock
