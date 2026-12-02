@@ -75,7 +75,7 @@ Status values: `todo` · `in-progress` · `review` · `done` · `blocked`
 | Phase | Goal | Owners | Status |
 |-------|------|--------|--------|
 | 0. Foundation | Monorepo skeleton; contracts + DB schema; hosting plan; UX design system & flows; model ported to TS package; test harness (Vitest, API, Playwright, CI); legacy baseline | all | done |
-| 1. Machines + offline store | Barista Express preset + custom machine config page; model v1.1 (realistic simulator, linear vs log-time, any grind scale); IndexedDB store + sync queue; beans/bags/shots API | frontend, backend, model, tester | in-progress |
+| 1. Machines + offline store | Barista Express preset + custom machine config page; model v1.1 (realistic simulator, linear vs log-time, any grind scale); IndexedDB store + sync queue; beans/bags/shots API | frontend, backend, model, tester | done |
 | 2. Persistence | Offline store (IndexedDB) + sync to the API (Postgres); Workers deploy; localStorage import | backend, frontend, tester | todo |
 | 3. Bean scan | Camera capture → upload → vision extraction → editable bean profile | frontend, backend, model (prompt/schema), tester | todo |
 | 4. Prediction v2 | Bean-feature priors, per-machine learning, confidence and explanation; offline evaluation harness | model, backend, tester | todo |

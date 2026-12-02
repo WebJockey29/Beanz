@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import type { Page } from '@playwright/test';
-import { expect, logShot, onboard, test } from '../support/fixtures';
+import type { Browser, BrowserContext, Page } from '@playwright/test';
+import { expect, logShot, onboard, startHttpApi, test, type IsolatedApi } from '../support/fixtures';
 
 /**
  * Phase 1 core journeys on the real app: IndexedDB + sync to a private API (support/fixtures:
@@ -18,8 +18,38 @@ async function reasons(page: Page): Promise<string> {
   return page.locator('.rec__why').innerText();
 }
 
-/** Waits until the sync badge says everything reached the server. */
+/**
+ * Waits until the sync badge says everything reached the server: the outbox is empty and no
+ * run is in flight. Only meaningful after the write's own UI signal (logShot waits for its fresh
+ * toast; addManualBean for Brew showing the bean), because the badge reads "Saved" until then.
+ */
 const expectSynced = (page: Page) => expect(page.getByTestId('sync-status')).toHaveAttribute('data-phase', 'synced', { timeout: 15_000 });
+
+type Item = { id: string; name?: string };
+const serverItems = async (api: IsolatedApi, path: string) => ((await (await api.request(path)).json()) as { items: Item[] }).items;
+
+/** A second phone on the same (private) server: a fresh context, so an empty IndexedDB. */
+async function secondDevice(browser: Browser, api: IsolatedApi): Promise<{ ctx: BrowserContext; page: Page; urls: string[] }> {
+  const ctx = await browser.newContext({ ...test.info().project.use });
+  await api.attach(ctx);
+  const page = await ctx.newPage();
+  const urls: string[] = [];
+  page.on('framenavigated', (f) => {
+    if (f === page.mainFrame()) urls.push(f.url());
+  });
+  // Client-side route changes don't fire framenavigated: record history.pushState/replaceState too.
+  await page.exposeFunction('__e2eNav', (u: string) => urls.push(u));
+  await page.addInitScript(() => {
+    for (const k of ['pushState', 'replaceState'] as const) {
+      const orig = history[k].bind(history);
+      history[k] = (...a: Parameters<History['pushState']>) => {
+        orig(...a);
+        (window as unknown as { __e2eNav(u: string): void }).__e2eNav(location.href);
+      };
+    }
+  });
+  return { ctx, page, urls };
+}
 
 async function addManualBean(page: Page, name: string, roast = 'medium') {
   await page.getByTestId('brew-add-beans').click();
@@ -93,16 +123,16 @@ test.describe('J2: log a fast, sour shot → next recommendation is finer', () =
   });
 
   test('a shot logged without a yield still moves the recommendation', async ({ page }) => {
-    // KNOWN BUG (owner: prediction-model, with frontend-ux): yield is optional in the shot form,
-    // but predict() drops any shot whose yieldG is null (normalisedShotTime → null), so a 19 s
-    // "too fast" shot logged with time only leaves the card at the first guess ("No history
-    // yet…", status start). Expected: assume the target yield (or require yield in the form).
-    test.fail();
+    // Fixed (was bug 1): yield is optional in the form; the model assumes the target yield and
+    // counts the shot at half weight.
     await onboard(page);
     const before = await setting(page);
+    await expect(page.getByTestId('shot-yield-hint')).toContainText('Yield is optional');
     await logShot(page, { time: 19, tags: ['too_fast'] });
     await expect(page.getByTestId('brew-change-bean')).toContainText('1 shot on this bag');
-    await expect.poll(() => setting(page), { timeout: 3_000 }).toBeLessThan(before);
+    await expect.poll(() => setting(page)).toBeLessThan(before);
+    await expect(page.getByTestId('rec-confidence')).toHaveText('Go finer');
+    expect(await reasons(page)).not.toMatch(/No history yet/);
   });
 });
 
@@ -128,17 +158,22 @@ test.describe('suspected issues from the manager screenshot', () => {
   });
 
   test('(a) after one logged shot the badge no longer says "First guess"', async ({ page }) => {
-    // KNOWN BUG (owner: frontend-ux): the badge is confidenceWords(prediction.confidence) only
-    // (apps/web/src/lib/format.ts: < 0.4 → "First guess"). After the screenshot's shot (19 s at 4)
-    // predict() returns status "fast", shotsUsed 1 but confidence ≈0.37, so the card still reads
-    // "First guess". The model output is right; the label should use status/shotsUsed
-    // (e.g. "Adjusting" / "Dialling in") once a shot exists.
-    test.fail();
+    // Fixed (was bug 3): the badge comes from predict()'s status (statusWords), not confidence.
     await onboard(page);
     await addManualBean(page, 'Badge beans');
+    const badge = page.getByTestId('rec-confidence');
+    await expect(badge).toHaveText('First guess');
+    await expect(badge).toHaveAttribute('data-status', 'start');
     await logShot(page, { grind: 4, time: 19, yield: 36, tags: ['too_fast', 'sour'] });
     await expect.poll(() => setting(page)).toBe(1);
-    await expect(page.getByTestId('rec-confidence')).not.toHaveText('First guess', { timeout: 2_000 });
+    await expect(badge).toHaveText('Go finer');
+    await expect(badge).toHaveAttribute('data-status', 'fast');
+    // Too slow the other way → "Go coarser".
+    await logShot(page, { grind: 1, time: 45, yield: 36, tags: ['too_slow', 'bitter'] });
+    await expect(badge).toHaveAttribute('data-status', 'slow');
+    await expect(badge).toHaveText('Go coarser');
+    // The confidence stays as secondary text next to the expected time.
+    await expect(page.getByTestId('rec-expected-time')).toHaveText(/\d+% confident/);
   });
 });
 
@@ -197,9 +232,9 @@ test.describe('J4: data comes back from the server', () => {
     await expect(page.getByTestId('brew-change-bean')).toContainText('1 shot on this bag');
     expect(await setting(page)).toBe(rec);
 
-    // Server side: the records really are there.
-    const shots = (await (await api!.request('/api/shots')).json()) as { items: unknown[] };
-    expect(shots.items).toHaveLength(1);
+    // Server side: the records really are there. (The reload cancels nothing here: the shot
+    // synced before it, and the badge only read "synced" after the shot's own toast.)
+    expect(await serverItems(api!, '/api/shots')).toHaveLength(1);
 
     // A second phone: empty IndexedDB, same server.
     const project = test.info().project.use;
@@ -220,43 +255,97 @@ test.describe('J4: data comes back from the server', () => {
     await ctx2.close();
   });
 
-  test('a new device that opens "/" first ends up on Brew once sync has pulled the data', async ({ page, api, browser }) => {
+  test('second device: opens "/", waits for the first pull, lands on Brew with the synced machine; no /welcome, no duplicate', async ({ page, api, browser }) => {
+    // Fixed (was bug 2). Device A onboards and syncs.
     await onboard(page);
     await expectSynced(page);
-    const project = test.info().project.use;
-    const ctx2 = await browser.newContext({ ...project });
-    await api!.attach(ctx2);
-    const p2 = await ctx2.newPage();
-    // KNOWN BUG (owner: frontend-ux): BrewScreen redirects an empty store to /welcome on the first
-    // render (before the first sync pull), and onboarding never leaves once the machine arrives,
-    // so a second phone is asked "Which grinder do you use?" again (Continue would add a duplicate
-    // machine). Expected: wait for the first pull (or leave /welcome when a machine syncs down).
-    test.fail();
-    await p2.goto('/');
-    // On an empty store the first render has no machine. Once the first pull lands, the person
-    // should see Brew for their synced machine, not be asked to set it up again.
-    await expect(p2.getByTestId('recommendation')).toBeVisible({ timeout: 15_000 });
-    await expect(p2).toHaveURL(/\/$/);
-    await ctx2.close();
+    const [machineA] = await serverItems(api!, '/api/machines');
+    expect(machineA?.name).toBe('Barista Express');
+
+    // Device B: empty IndexedDB, same server. Slow the server down so the first pull is
+    // observable (well inside the app's 6 s first-sync timeout).
+    api!.delayMs = 1_500;
+    const b = await secondDevice(browser, api!);
+    await b.page.goto('/');
+    await expect(b.page.getByTestId('brew-checking-account')).toHaveText('Checking your account for a grinder…');
+    await expect(b.page.getByTestId('recommendation')).toBeVisible({ timeout: 15_000 });
+    await expect(b.page.getByTestId('recommendation')).toContainText('on your Barista Express');
+    await expect(b.page).toHaveURL(/\/$/);
+    await expect(b.page.getByTestId('brew-checking-account')).toHaveCount(0);
+    api!.delayMs = 0;
+
+    // Device B settles; it never showed onboarding, and the server still has exactly A's machine.
+    await expectSynced(b.page);
+    expect(b.urls.filter((u) => /\/welcome/.test(u)), `B navigated to: ${b.urls.join(' → ')}`).toEqual([]);
+    await b.page.getByTestId('tab-machines').click();
+    await expect(b.page.locator('[data-testid^="machine-row-"]')).toHaveCount(1);
+    const after = await serverItems(api!, '/api/machines');
+    expect(after.map((m) => m.id)).toEqual([machineA!.id]);
+    await b.ctx.close();
   });
 
-  test('over the real HTTP API (Vite proxy → :8787) with unique data', async ({ browser }) => {
-    // Unrouted contexts: this is the shared server from playwright.config.ts, so assert on a
-    // unique bean name only (other tests write there too).
-    const name = `J4 wire ${randomUUID().slice(0, 8)}`;
-    const project = test.info().project.use;
-    const c1 = await browser.newContext({ ...project });
-    const p1 = await c1.newPage();
-    await onboard(p1);
-    await addManualBean(p1, name);
-    await expectSynced(p1);
-    await c1.close();
+  test('second device: /welcome open when the machine syncs down leaves for Brew and adds no machine', async ({ page, api, browser }) => {
+    await onboard(page);
+    await expectSynced(page);
+    const [machineA] = await serverItems(api!, '/api/machines');
 
-    const c2 = await browser.newContext({ ...project });
-    const p2 = await c2.newPage();
-    await p2.goto('/beans');
-    await expect(p2.getByTestId('beans-list')).toContainText(name, { timeout: 15_000 });
-    await c2.close();
+    api!.delayMs = 1_500;
+    const b = await secondDevice(browser, api!);
+    await b.page.goto('/welcome');
+    // Onboarding shows while the first pull is in flight …
+    await expect(b.page.getByTestId('onboarding-preset-sage-barista-express')).toBeVisible();
+    // … and leaves on its own once A's machine arrives.
+    await expect(b.page.getByTestId('toast')).toContainText('Barista Express synced from your account', { timeout: 15_000 });
+    await expect(b.page).toHaveURL(/\/$/);
+    await expect(b.page.getByTestId('recommendation')).toContainText('on your Barista Express');
+    api!.delayMs = 0;
+    await expectSynced(b.page);
+    expect((await serverItems(api!, '/api/machines')).map((m) => m.id)).toEqual([machineA!.id]);
+    await b.ctx.close();
+  });
+
+  test('over the real HTTP API: a private server on its own port, data written by one device reaches another', async ({ browser }) => {
+    // Not :8787: that server is one shared account (the `api` project writes machines there), so a
+    // new device would find other tests' machines and skip onboarding. This test gets its own.
+    const http = await startHttpApi();
+    try {
+      const name = `J4 wire ${randomUUID().slice(0, 8)}`;
+      const project = test.info().project.use;
+      const c1 = await browser.newContext({ ...project });
+      await http.connect(c1);
+      const p1 = await c1.newPage();
+      await onboard(p1);
+      await addManualBean(p1, name);
+      await expectSynced(p1);
+      await expect.poll(async () => (await http.get<{ items: Item[] }>('/api/beans')).items.map((b) => b.name)).toEqual([name]);
+      await c1.close();
+
+      const c2 = await browser.newContext({ ...project });
+      await http.connect(c2);
+      const p2 = await c2.newPage();
+      await p2.goto('/');
+      await expect(p2.getByTestId('brew-change-bean')).toContainText(name, { timeout: 15_000 });
+      await p2.goto('/beans');
+      await expect(p2.getByTestId('beans-list')).toContainText(name);
+      await expectSynced(p2);
+      expect((await http.get<{ items: Item[] }>('/api/machines')).items).toHaveLength(1);
+      await c2.close();
+    } finally {
+      await http.close();
+    }
+  });
+
+  test('the Vite dev proxy forwards /api to the shared server on :8787 (read only)', async ({ browser }) => {
+    const ctx = await browser.newContext({ ...test.info().project.use });
+    const p = await ctx.newPage();
+    await p.goto('/');
+    const health = await p.evaluate(async () => {
+      const r = await fetch('/api/health');
+      return { status: r.status, body: (await r.json()) as Record<string, unknown> };
+    });
+    expect(health.status).toBe(200);
+    expect(health.body).toMatchObject({ status: 'ok' });
+    await ctx.close();
   });
 });
 

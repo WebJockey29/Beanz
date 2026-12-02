@@ -101,10 +101,7 @@ test.describe('Brew: recommendation', () => {
   });
 
   test('numeral and recipe are above the fold with a bean in use', async ({ page }) => {
-    // KNOWN BUG (owner: frontend-ux): with a bean context bar and the new expected-time line the
-    // recipe (rec-dose) ends at ~695 px, below the 667 px fold that UX_DESIGN §5.3 requires.
-    // Remove test.fail() once the Brew hero fits again.
-    test.fail();
+    // Fixed (was bug 4): the reasons moved below the recipe, so the recipe fits at 375 × 667.
     await page.goto(demo('/'));
     await expect(page.getByTestId('brew-change-bean')).toBeVisible();
     await expectAboveFold(page);

@@ -175,14 +175,20 @@ test.describe('v1.1 predict(): direction and scale', () => {
     }
   });
 
-  test('a shot with time but no yield still informs the next setting', () => {
-    // KNOWN BUG (owner: prediction-model): normalisedShotTime() returns null when yieldG is null,
-    // so the shot is ignored (status stays 'start'). The new shot form makes yield optional
-    // (legacy required it). Expected: assume the target yield (dose × ratio) when it's missing.
-    test.fail();
-    const p = predict(BARISTA_EXPRESS, [v11(5, 19, ['too_fast'], null)], undefined, null, { asOf: AS_OF });
-    expect(p.status).toBe('fast');
-    expect(p.setting).toBeLessThan(5);
+  test('a shot with time but no yield still informs the next setting (at reduced weight)', () => {
+    // Fixed (was bug 1): a missing yield is assumed to be the target (dose × ratio) and the shot
+    // counts at half weight, so it moves the setting the same way, but no further than the same
+    // shot with a weighed yield.
+    const noYield = predict(BARISTA_EXPRESS, [v11(5, 19, ['too_fast'], null)], undefined, null, { asOf: AS_OF });
+    expect(noYield.status).toBe('fast');
+    expect(noYield.shotsUsed).toBe(1);
+    expect(noYield.setting).toBeLessThan(5);
+    const weighed = predict(BARISTA_EXPRESS, [v11(5, 19, ['too_fast'], 36)], undefined, null, { asOf: AS_OF });
+    expect(weighed.setting).toBeLessThanOrEqual(noYield.setting);
+    // Slow without a yield moves coarser.
+    const slow = predict(BARISTA_EXPRESS, [v11(5, 40, ['too_slow'], null)], undefined, null, { asOf: AS_OF });
+    expect(slow.status).toBe('slow');
+    expect(slow.setting).toBeGreaterThan(5);
   });
 });
 

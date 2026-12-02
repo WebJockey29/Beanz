@@ -2,6 +2,105 @@
 
 Owner: `e2e-tester`. Newest run first.
 
+## 2026-12-02: Phase 1 final: bugs 1–4 fixed, J4 redesigned, flake found and fixed
+
+- **Commit:** `7de1665` (model fix `731d068`, web fixes `7de1665`), plus the uncommitted e2e changes from this round
+  (`e2e/support/fixtures.ts`, `e2e/web/journeys.spec.ts`, `e2e/web/shell.spec.ts`, `e2e/model/model.spec.ts`).
+- **Environment:** Node 22.23.5, npm 10.9.9, preinstalled Chromium at `/opt/pw-browsers/chromium`.
+- **Verdict: PASS. Phase 1 is verified.** No `test.fail()` markers are left. All four product bugs are fixed and the tests assert the fixed behaviour.
+  Two full e2e runs gave 159/159 each. The phone project ran 3× (`--repeat-each 3`) with 330/330 passing. The journeys spec also ran 6× on 4 workers
+  under extra CPU load (84/84). There were no flakes in any run.
+
+### Results by layer
+
+| Layer | Command | Passed | Failed | Notes |
+|---|---|---|---|---|
+| Typecheck (workspaces) | `npm run typecheck` | 4/4 | 0 | model, shared, api, web |
+| Typecheck (e2e) | `npx tsc -p e2e/tsconfig.json` | ✓ | 0 | |
+| Unit: `@beanz/model` | `npm test` | 88 | 0 | 7 files |
+| Unit: `@beanz/shared` | 〃 | 17 | 0 | 2 files |
+| Unit: `@beanz/api` | 〃 | 52 | 0 | 7 files |
+| Unit: `@beanz/web` | 〃 | 26 | 0 | 4 files (new: `first-sync.test.tsx`) |
+| Unit: legacy | `npm run test:legacy` | 16 | 0 | node:test |
+| Build | `npm run build` | ✓ | 0 | web: 18 precache entries (795 KiB); api `dist/server.js` |
+| E2E `phone`: web shell | `npm run test:e2e` | 61 | 0 | |
+| E2E `phone`: journeys | 〃 | 14 | 0 | was 9 + 3 expected-fail; 2 new second-device tests and a Vite-proxy smoke test |
+| E2E `phone`: accessibility | 〃 | 35 | 0 | |
+| E2E `api` | 〃 | 23 | 0 | |
+| E2E `pwa` | 〃 | 4 | 0 | |
+| E2E `legacy` | 〃 | 5 | 0 | |
+| Model behaviour | 〃 (`model`) | 17 | 0 | v1.1 §4.3 guard unchanged, exact match with the doc |
+| **E2E total** | | **159** | **0** | ≈78 s wall clock, 2 workers |
+| Phone stability | `--project=phone --repeat-each 3` | 330 | 0 | 3.5 min |
+
+### Former bugs, now asserted as fixed
+
+| # | Test | What it now asserts |
+|---|---|---|
+| 1 | `journeys` "a shot logged without a yield…"; `model` "…no yield still informs the next setting (at reduced weight)" | UI: the yield hint shows, a 19 s Too fast shot without a yield moves the setting finer, the badge reads **Go finer**, and the reasons no longer say "No history yet". Model: the shot is used (`shotsUsed` 1, status `fast`) and moves no further than the same shot with a weighed yield. A slow shot without a yield moves coarser. |
+| 2 | `journeys` J4 "second device: opens "/"…" and "second device: /welcome open…" | See below. |
+| 3 | `journeys` "(a) after one logged shot…" | First guess (`data-status=start`) → **Go finer** (`fast`) after 19 s at 4 → **Go coarser** (`slow`) after 45 s. The confidence % is still shown next to the expected time. |
+| 4 | `shell` "numeral and recipe are above the fold with a bean in use" | `rec-setting` and `rec-dose` end above 667 px at 375 × 667 with a bean in use. |
+
+### J4 redesign and the new second-device tests
+
+- **"Over the real HTTP API" no longer uses :8787.** That server is one shared account (the `api` project writes machines there, and so do
+  earlier repeats), so a new device correctly skips onboarding there now, and `onboard()` failed by design. The test now starts **its own
+  HTTP server** (`startHttpApi()` in `e2e/support/fixtures.ts`): `@hono/node-server` + `createApp` on a fresh in-memory PGlite and an
+  ephemeral port. The browser's `/api/*` goes over real HTTP to it (`route.fetch` → `route.fulfill`). Device A onboards and adds a uniquely
+  named bean. Device B opens `/`, gets that bean on Brew, and the server ends with exactly 1 machine.
+- **The Vite proxy itself** is covered by a read-only smoke test: `fetch('/api/health')` from the page through :5174 → :8787 returns 200 with `status: "ok"`.
+  Being read-only, it doesn't depend on the shared server's state.
+- **Second device (new):** A onboards and syncs. The private API is slowed to 1.5 s per request, which is inside the app's 6 s first-sync timeout, so the first pull can be seen. Device B opens `/`
+  → "Checking your account for a grinder…" → Brew "on your Barista Express". **B never navigates to `/welcome`** (main-frame navigations and
+  `history.pushState/replaceState` are recorded), shows 1 machine row, and the API still holds exactly A's machine id.
+- **Second device on `/welcome` (new):** B opens `/welcome` while the pull is in flight. Onboarding shows, then leaves on its own with
+  the toast "Barista Express synced from your account" and lands on Brew. The API still holds only A's machine.
+
+### Flakiness: root cause and fix (test-side)
+
+**Root cause: `logShot()` in `e2e/support/fixtures.ts` waited on *any* visible toast.** Toasts stay up for 6 s. Right after
+`addManualBean` (toast "<bean> saved") or a previous shot, `expect(toast).toBeVisible()` passed before the new shot was written to IndexedDB.
+The next step, `expectSynced()`, then saw the badge already "Saved" from the bean's sync and passed on stale state. J4 "reload keeps everything"
+then read the pre-shot recommendation and compared it with the post-reload one. On a slow machine, the reload could also land before the shot's 1 s
+debounced sync, so `/api/shots` could be empty. Timing-dependent, so it showed up as 1–2 J4 failures now and then, with or without the
+model change.
+
+**Repro (old helper):** the J4 flow with 4× CPU throttling (CDP `Emulation.setCPUThrottlingRate`) and the shot logged about 0.9 s after the bean
+failed **9/10** (`Expected: 5, Received: 4` on the post-reload setting). With the new helper the same flow passed **10/10**. (The repro spec was kept
+outside the repo.)
+
+**Fix:**
+1. `logShot()` marks the current toast element, then waits for a *new* toast element (toasts are keyed by id) whose text includes "Shot saved".
+   The action has resolved by then, and its IndexedDB write and outbox count are in the snapshot, so `expectSynced()` is a real sync-complete signal.
+2. Server-state checks poll the server (`expect.poll`) instead of trusting the badge.
+3. Hardening in the private-API fixture: in-flight route handlers are tracked per worker, and the next test's `TRUNCATE` waits for them,
+   so a late sync from a closed page can't write into the next test's server. A response for a context that closed mid-request is dropped
+   quietly instead of throwing.
+
+**Product code: no defect found.** The sync debounce (1 s), the periodic timer (60 s) and the 6 s first-sync timeout behaved as designed in every run.
+
+### Coverage gaps (Phase 2+)
+
+1. **Second device with the server unreachable on first launch:** the first sync fails (or takes more than 6 s), so the device onboards. Picking the
+   same preset can't dedupe against a machine it hasn't pulled (the dedupe in `OnboardingScreen` only checks local data), so going by the code a
+   duplicate would appear once the server is back. Not a Phase 1 requirement, and not tested or observed. It needs a decision from frontend-ux and backend-integration: a server-side dedupe, or a "this account already has a grinder" merge.
+2. **Scan → `/api/scan`** is still simulated client-side, and 413/415/502 → error view is untested.
+3. **J5 (`beanz.v1` import):** no endpoint or UI yet.
+4. **REST beans/bags/shots HTTP contract specs** in the `api` e2e project (only machines, scan and sync are covered there).
+5. **Sync edge cases in the browser:** flagged rejections, delete-wins across two devices, `hasMore` paging over 500 records, and 413 halving.
+6. **`learnedParams` across devices:** a device starting from another device's learned params is not asserted in the UI.
+7. **Workers deploy and Neon:** e2e runs only on Node and PGlite.
+8. Carried over: WebKit/iOS not covered; the phone suite runs on the dev server, not the build; there is no keyboard-only journey or 200 % zoom check.
+
+### How to run
+
+```sh
+npm run test:e2e                                   # all projects
+npm run test:e2e -- --project=phone --repeat-each 3  # stability check
+npx tsc -p e2e/tsconfig.json
+```
+
 ## 2026-12-01: Phase 1 round 3: the real app (IndexedDB + sync + model v1.1)
 
 - **Commit:** `963f0ef`, plus the uncommitted e2e changes from this round (`e2e/support/fixtures.ts`, `e2e/web/shell.spec.ts`,
@@ -90,7 +189,7 @@ npm run test:e2e -- --project=phone       # phone | api | model | pwa | legacy
 npx tsc -p e2e/tsconfig.json
 ```
 
-The phone project needs no running API: each test brings its own in-process server. Only the `api` project and the one "real HTTP" J4 test use :8787.
+The phone project needs no running API: each test brings its own in-process server. Only the `api` project and the one "real HTTP" J4 test use :8787. (Superseded 2026-12-02: the real-HTTP J4 test now starts its own server.)
 
 ## 2026-12-01: Phase 0 harness + verification (round 3, final)
 

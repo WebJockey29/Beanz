@@ -1,3 +1,5 @@
+import type { AddressInfo } from 'node:net';
+import { serve } from '@hono/node-server';
 import { expect, test as base, type BrowserContext, type Page } from '@playwright/test';
 import { sql } from 'drizzle-orm';
 import { createApp } from '../../apps/api/src/app';
@@ -23,21 +25,35 @@ const IGNORED_CONSOLE = [
  * `app.fetch`. One app per worker (PGlite boot ≈ 1.5 s), emptied before every test, so each
  * test starts with an empty server and a fresh browser context (= empty IndexedDB).
  *
- * The shared HTTP server on :8787 (playwright.config.ts) is still used by the `api` project
- * and by the one J4 test that goes over the real wire with unique data.
+ * In-flight requests are tracked per worker: the next test's TRUNCATE waits for them, so a
+ * late sync from the previous test's page can never write into the next test's server, and a
+ * request whose browser context closed mid-flight is dropped quietly.
+ *
+ * The shared HTTP server on :8787 (playwright.config.ts) is used by the `api` project and, read
+ * only, by the Vite-proxy smoke check. The J4 "real wire" test gets its own HTTP server
+ * (`startHttpApi`) because :8787 is one shared account: a new device there already finds
+ * other tests' machines.
  */
 export type IsolatedApi = {
   /** Route this context's `/api/*` to the private app (done for the default context already). */
   attach(context: BrowserContext): Promise<void>;
   /** `true`: every `/api/*` request fails like a dead server (connection refused). */
   down: boolean;
+  /** Extra latency (ms) before each `/api/*` response, e.g. to make a first pull observable. */
+  delayMs: number;
   /** Requests served so far, e.g. `POST /api/sync`. */
   calls: string[];
   /** Calls the private app directly (Node side), e.g. to read what reached the server. */
   request(path: string, init?: RequestInit): Promise<Response>;
 };
 
-type WorkerFixtures = { apiWorker: { get(): Promise<{ app: ReturnType<typeof createApp>; handle: DbHandle }> } };
+type WorkerFixtures = {
+  apiWorker: {
+    get(): Promise<{ app: ReturnType<typeof createApp>; handle: DbHandle }>;
+    /** Route handlers still running (possibly for a context that has already closed). */
+    inflight: Set<Promise<unknown>>;
+  };
+};
 type Fixtures = {
   /** Console errors and uncaught page errors seen during the test. Asserted empty after each test. */
   pageErrors: string[];
@@ -50,7 +66,9 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
     async ({}, use) => {
       type Booted = { app: ReturnType<typeof createApp>; handle: DbHandle };
       const state: { boot: Promise<Booted> | null } = { boot: null };
+      const inflight = new Set<Promise<unknown>>();
       await use({
+        inflight,
         get: () =>
           (state.boot ??= (async () => {
             const handle = await createDb({});
@@ -58,6 +76,7 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
             return { app: createApp({ db: handle.db, dbKind: handle.kind, config: testConfig() }), handle };
           })()),
       });
+      await Promise.allSettled([...inflight]);
       if (state.boot) await (await state.boot).handle.close();
     },
     { scope: 'worker' },
@@ -67,29 +86,41 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
     async ({ context, apiWorker }, use, testInfo) => {
       if (testInfo.project.name !== 'phone') return use(null);
       const { app, handle } = await apiWorker.get();
+      // Let the previous test's last requests finish before emptying the server (no leaks).
+      await Promise.allSettled([...apiWorker.inflight]);
       await handle.db.execute(sql.raw('TRUNCATE shots, bags, beans, machines RESTART IDENTITY CASCADE'));
       const api: IsolatedApi = {
         down: false,
+        delayMs: 0,
         calls: [],
         async attach(ctx) {
-          await ctx.route('**/api/**', async (route) => {
+          await ctx.route('**/api/**', (route) => {
             const req = route.request();
             const url = new URL(req.url());
-            if (api.down) return route.abort('connectionrefused');
-            api.calls.push(`${req.method()} ${url.pathname}`);
-            const body = req.postDataBuffer();
-            const res = await app.fetch(
-              new Request(`http://beanz.test${url.pathname}${url.search}`, {
-                method: req.method(),
-                headers: req.headers(),
-                body: body && req.method() !== 'GET' && req.method() !== 'HEAD' ? new Uint8Array(body) : undefined,
-              }),
-            );
-            await route.fulfill({
-              status: res.status,
-              headers: Object.fromEntries(res.headers.entries()),
-              body: Buffer.from(await res.arrayBuffer()),
+            const serveOne = async () => {
+              if (api.down) return route.abort('connectionrefused');
+              api.calls.push(`${req.method()} ${url.pathname}`);
+              if (api.delayMs > 0) await new Promise((r) => setTimeout(r, api.delayMs));
+              const body = req.postDataBuffer();
+              const res = await app.fetch(
+                new Request(`http://beanz.test${url.pathname}${url.search}`, {
+                  method: req.method(),
+                  headers: req.headers(),
+                  body: body && req.method() !== 'GET' && req.method() !== 'HEAD' ? new Uint8Array(body) : undefined,
+                }),
+              );
+              await route.fulfill({
+                status: res.status,
+                headers: Object.fromEntries(res.headers.entries()),
+                body: Buffer.from(await res.arrayBuffer()),
+              });
+            };
+            // A context closed mid-request (test end, ctx2.close()) can't take the response.
+            const p = serveOne().catch((e: unknown) => {
+              if (!/closed|disposed|already handled/i.test(String(e))) throw e;
             });
+            apiWorker.inflight.add(p);
+            return p.finally(() => apiWorker.inflight.delete(p));
           });
         },
         request: async (path, init) => app.fetch(new Request(`http://beanz.test${path}`, init)),
@@ -137,6 +168,40 @@ export const DEMO = {
 } as const;
 
 /**
+ * A private Beanz API over real HTTP for one test: the Node entry's stack (@hono/node-server +
+ * createApp) on its own in-memory PGlite and an ephemeral port. `connect(ctx)` sends that
+ * context's `/api/*` over the wire to it (Playwright fetches it, then hands the response to the
+ * page), so every request really is serialised, sent and parsed by the HTTP server.
+ */
+export async function startHttpApi() {
+  const handle = await createDb({});
+  await handle.migrate();
+  const app = createApp({ db: handle.db, dbKind: handle.kind, config: testConfig() });
+  const server = serve({ fetch: app.fetch, port: 0, hostname: '127.0.0.1' });
+  await new Promise<void>((r) => (server.listening ? r() : server.once('listening', () => r())));
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  return {
+    origin,
+    async connect(ctx: BrowserContext) {
+      await ctx.route('**/api/**', async (route) => {
+        const url = new URL(route.request().url());
+        try {
+          const response = await route.fetch({ url: `${origin}${url.pathname}${url.search}` });
+          await route.fulfill({ response });
+        } catch (e) {
+          if (!/closed|disposed|already handled/i.test(String(e))) throw e;
+        }
+      });
+    },
+    get: async <T>(path: string): Promise<T> => (await fetch(`${origin}${path}`)).json() as Promise<T>,
+    async close() {
+      await new Promise<void>((r) => server.close(() => r()));
+      await handle.close();
+    },
+  };
+}
+
+/**
  * First run on an empty device: `/` → onboarding → pick a preset (or a custom scale) → no
  * beans → "Start at N" → Brew. Returns the setting the onboarding guess showed.
  */
@@ -171,8 +236,13 @@ export async function logShot(
   if (shot.yield != null) await page.getByTestId('shot-yield').fill(String(shot.yield));
   for (const t of shot.tags ?? []) await page.getByTestId(`chip-${t}`).click();
   if (shot.rating != null) await page.getByTestId(`rating-${shot.rating}`).click();
+  // Wait for *this* save's toast. A bare toBeVisible() also matched the previous toast (e.g.
+  // "<bean> saved" or the last shot's, shown for 6 s), so callers could race ahead of the shot's
+  // IndexedDB write and read a stale sync badge / recommendation (the J4 flake, see
+  // docs/TEST_REPORT.md). The toast is keyed by id, so a new toast is a new element: mark the old one.
+  await page.evaluate(() => document.querySelector('[data-testid="toast"]')?.setAttribute('data-e2e-old', ''));
   await page.getByTestId('shot-save').click();
-  await expect(page.getByTestId('toast')).toBeVisible();
+  await expect(page.locator('[data-testid="toast"]:not([data-e2e-old])')).toContainText(/Shot saved/);
 }
 
 /** Asserts the document is not wider than the viewport (no horizontal scroll). */
