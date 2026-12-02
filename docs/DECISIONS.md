@@ -2,6 +2,10 @@
 
 Newest first. Each entry records the decision, the reasoning, and who decided.
 
+## 2026-12-02: Scanning model (owner)
+
+Use **Claude Opus 5.5** for label reading for now (the current default `VISION_MODEL`), to judge scan accuracy. Switch to **Haiku 5.5** later for about 10× lower cost, once a few real scans show whether it reads labels well enough. That's a one-setting change (`VISION_MODEL`), with no code changes.
+
 ## 2026-12-02: main branch, and Phase 3 before accounts exist (owner)
 
 - `main` was created from the existing default branch. Phase 1–2 work goes in through PR WebJockey29/Beanz#2. The owner will set `main` as the default branch.
