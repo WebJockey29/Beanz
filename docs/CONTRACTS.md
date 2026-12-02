@@ -32,7 +32,7 @@ Status legend: **[implemented]** exists and is tested · **[planned]** designed 
 |---|---|---|
 | 400 | `invalid_json` | Body is not valid JSON |
 | 400 | `validation_error` | Schema / cross-field rule failed, malformed id or cursor |
-| 401 | `unauthorized` | (accounts phase) missing/invalid credentials |
+| 401 | `unauthorized` | `AUTH_MODE=token`: missing/invalid `Authorization: Bearer` token (§5). Not retryable: ask the owner for the token |
 | 403 | `forbidden` | (accounts phase) record belongs to another user |
 | 404 | `not_found` | Unknown route, or record missing / deleted / not yours |
 | 409 | `already_exists` | Create with an `id` that already exists |
@@ -73,6 +73,8 @@ JSON), and an index on `(user_id, seq)`.
 | `defaultDose` | number (g) | (0, 40], default 18 |
 | `defaultRatio` | number | (0, 10], default 2 (18 g → 36 g) |
 | `targetTimeMin`, `targetTimeMax` | number (s) | default 25 / 30; min ≤ max |
+| `presetId` | string \| null (optional in the type) | built-in preset slug the machine was created from (`machineFromPreset` sets it), `null` = custom. Absent in a push = keep stored value. Enables the duplicate merge (§4) |
+| `mergedIntoId` | uuid \| null (read-only, optional in the type) | server-set on a **tombstone** that was merged into another machine (§4 *Duplicate machines*); `null` otherwise. Ignored if a client sends it |
 | `learnedParams` | object \| null | **owned by `packages/model`** (schema v1: `docs/MODEL.md` §3.7). A **server-maintained cache** of `learnMachine(machine, pastBags)`; see *Learned params cache* below |
 
 #### Learned params cache [implemented]
@@ -189,7 +191,8 @@ await api.machines.create(body);   // or queue it for sync with deletedAt: null
 
 Drizzle Kit, versioned SQL in `apps/api/drizzle/` (`0000_init.sql`, `0001_list_indexes.sql`,
 `0002_decaf_frozen_secondary.sql` (adds `beans.is_decaf`, `bags.frozen` (both `boolean NOT NULL DEFAULT false`)
-and `shots.secondary_setting` (`double precision NULL`)), …). Edit
+and `shots.secondary_setting` (`double precision NULL`)), `0003_machine_preset_merge.sql` (adds
+`machines.preset_id text NULL`, `machines.merged_into_id uuid NULL`), …). Edit
 `apps/api/src/db/schema.ts` → `npm run db:generate` → commit the new SQL. Migrations are
 forward-only; never edit an applied one.
 
@@ -446,17 +449,83 @@ out-of-order parents).
 REST writes (`POST/PATCH/DELETE` on machines, beans, bags and shots) bump `seq` too, so other
 devices see them on their next sync.
 
+### Duplicate machines (offline first launch) [implemented server-side; client part planned]
+
+**Problem.** A second device that can't reach the server on first launch doesn't know the owner
+already has a Barista Express, so onboarding creates another one (new client id). Its bags and
+shots point at that duplicate, and the model's learning is split across two machines.
+
+**Server rule** (in `POST /api/sync`, `apps/api/src/routes/sync.ts`). When the request's `cursor` is
+**`null`** (this device has never completed a sync) and it pushes a machine that
+
+1. is new to the server (unknown id) and live (`deletedAt: null`),
+2. has a non-null `presetId`, and
+3. equals, on every field except `learnedParams`, a live, unmerged machine of **the same user**
+   with that `presetId` (oldest first),
+
+then the pushed machine is stored as a **tombstone** with `mergedIntoId = <existing id>`. It is
+listed in `accepted` (nothing to fix) and returned in `changes.machines` like any tombstone.
+From then on, any pushed **bag or shot** (any cursor, any request) whose `machineId` is a merged
+machine is re-pointed to its target before it is stored, so the pull returns it with the target's
+`machineId`; the target's `learnedParams` is refreshed from the combined shots. Pushing the merged
+machine itself again is accepted as a no-op and its tombstone is returned again.
+
+Why these conditions: a device that has synced before knows the existing machines, so a duplicate
+it creates is intentional (a second grinder of the same model) and is never merged. Machines that
+differ in any setting (dial range, inner burr, dose, target time, name) are kept apart. Matching
+is scoped to the user, so it stays correct with multiple accounts (D2). REST `POST /api/machines`
+never merges.
+
+**Client (web) part, for `frontend-ux`:**
+
+- Create preset machines with `machineFromPreset(preset, { id })`: it now sets `presetId`. Keep
+  `presetId` in the local record and in every push (it is part of the full record).
+- When applying pulled `changes.machines`, for a record with `mergedIntoId` set (always a
+  tombstone): re-point local state from its `id` to `mergedIntoId`: `meta.activeMachineId`,
+  `meta.currentBags[<id>]` (move the entry to the target's key unless the target already has one),
+  and the `machineId` of any local bag/shot still in the outbox (rewrite the store record; the
+  server would re-point it anyway, this just keeps the UI consistent until the next pull). Then
+  apply the tombstone as usual. Pulled bags/shots already carry the target id.
+- Nothing else changes: the merged machine is never shown again (it is a tombstone), and no
+  rejection is flagged.
+
 ---
 
 ## 5. Auth (D2: single user now, accounts later)
 
 - `apps/api/src/middleware/auth.ts` runs on every `/api/*` request and sets `c.get('userId')`.
-  With `AUTH_MODE=dev` (the only mode today) it is the fixed dev user
+  With `AUTH_MODE=dev` (local dev, tests) it is the fixed dev user
   `00000000-0000-4000-8000-000000000001`.
+- **`AUTH_MODE=token` [implemented]** (the deployed Worker; it refuses `dev`): every `/api/*`
+  request except `GET /api/health` and CORS preflights must send
+  `Authorization: Bearer <APP_ACCESS_TOKEN>` (a ≥ 32-char random Worker secret, compared in
+  constant time). A valid token acts as the owner (same user id as above), so no data moves when
+  it is switched on. Otherwise `401 { error: { code: 'unauthorized', message: 'Missing access token' | 'Invalid access token' } }`
+  with `WWW-Authenticate: Bearer` (CORS headers included, so the browser can read it). Rotating
+  the token = changing the secret and redeploying; every device then re-enters it.
+
+**Client (web) part of token mode, for `frontend-ux`:**
+
+- Store the token in `localStorage['beanz.accessToken']` (not IndexedDB, so "clear data" of the
+  offline store doesn't lose it; not a cookie, so it never rides on cross-site requests).
+- **One-time link:** on start-up, if `location.hash` contains `token=<value>` (the owner opens
+  `https://<app>/#token=…` once per device), save it and immediately remove it with
+  `history.replaceState(null, '', location.pathname + location.search)`. A hash is never sent to
+  any server or logged.
+- **iPhone:** an app added to the Home Screen does not share storage with Safari, so a token
+  saved from the link in Safari is not in the installed app. The paste sheet (below) must be
+  reachable on first launch of the installed app when no token is stored and `/api/sync` returns 401.
+- Send it on every request: ``createApiClient({ baseUrl, headers: () => (token ? { authorization: `Bearer ${token}` } : {}) })``.
+- On `ApiError` with `status === 401` (any call, including `/api/sync`): stop the sync loop (not a
+  network error: no backoff retries), keep the outbox, and show a small "Enter access code" sheet
+  (paste field + Save) reachable from Settings too. After saving, sync again. Local use of the app
+  keeps working offline meanwhile.
+- `GET /api/health` needs no token, so the app can tell "server up, token wrong" from "offline".
+- In dev (`npm run dev`, `AUTH_MODE=dev`) no token is needed; sending one is harmless.
 - Every query filters on `userId`; nothing else in the routes knows how the user was found.
-- **Later:** add `AUTH_MODE=session|jwt`. The middleware verifies `Authorization: Bearer <token>`
-  (or a session cookie), returns `401 unauthorized` if missing/invalid, and sets `userId` from
-  it. A `users` table arrives with that migration; existing rows are claimed with
+- **Later:** add `AUTH_MODE=session|jwt`. The middleware verifies the same
+  `Authorization: Bearer <token>` header (or a session cookie), returns `401 unauthorized` if
+  missing/invalid, and sets `userId` from it, so the web's token plumbing above is reused. A `users` table arrives with that migration; existing rows are claimed with
   `UPDATE … SET user_id = <new user> WHERE user_id = <dev user>`. The client passes the token
   through `createApiClient({ headers: () => ({ authorization: … }) })`.
 

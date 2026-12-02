@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { and, asc, eq, gt, inArray } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   BagPush,
@@ -16,6 +16,7 @@ import {
   machineRangeIssues,
 } from '@beanz/shared';
 import type { AppEnv } from '../app';
+import { afterResponse } from '../background';
 import { lockUser } from '../db/lock';
 import { BAG_REFS, loadParents, SHOT_REFS, type Ref, type Tx } from '../db/refs';
 import { bagDto, beanDto, machineDto, shotDto } from '../db/mappers';
@@ -119,6 +120,53 @@ const sameContent = (row: Record<string, unknown>, values: Record<string, unknow
 
 type Row = Record<string, unknown> & { id: string; userId: string; deletedAt: Date | null };
 
+/** Machine columns that are not "config": excluded when deciding whether two machines are duplicates. */
+const NOT_CONFIG = new Set(['learnedParams', 'deletedAt', 'mergedIntoId']);
+
+/**
+ * Duplicate-machine merge (CONTRACTS.md §4 "Duplicate machines"). A device that has never
+ * completed a sync (`cursor: null`) and onboarded offline may push a new preset machine that
+ * already exists for this user. If a live, unmerged machine of this user has the same `presetId`
+ * and identical config, return it (oldest first): the pushed one is stored as a merged tombstone.
+ */
+async function findMergeTarget(tx: Tx, userId: string, fields: Record<string, unknown>) {
+  const presetId = fields.presetId;
+  if (typeof presetId !== 'string') return undefined;
+  const candidates = await tx
+    .select()
+    .from(machines)
+    .where(
+      and(
+        eq(machines.userId, userId),
+        eq(machines.presetId, presetId),
+        isNull(machines.deletedAt),
+        isNull(machines.mergedIntoId),
+      ),
+    )
+    .orderBy(asc(machines.createdAt), asc(machines.id));
+  return candidates.find((m) =>
+    Object.keys(fields).every(
+      (k) => NOT_CONFIG.has(k) || norm((m as Record<string, unknown>)[k]) === norm(fields[k]),
+    ),
+  );
+}
+
+/** Re-points `machineId` of pushed bags/shots that reference a merged machine to its target. */
+async function resolveMergedMachines(tx: Tx, userId: string, recs: Record<string, unknown>[]) {
+  const ids = [...new Set(recs.map((r) => r.machineId).filter((v): v is string => typeof v === 'string'))];
+  if (!ids.length) return;
+  const merged = await tx
+    .select({ id: machines.id, target: machines.mergedIntoId })
+    .from(machines)
+    .where(and(inArray(machines.id, ids), eq(machines.userId, userId), isNotNull(machines.mergedIntoId)));
+  if (!merged.length) return;
+  const to = new Map(merged.map((m) => [m.id, m.target!]));
+  for (const r of recs) {
+    const target = typeof r.machineId === 'string' ? to.get(r.machineId) : undefined;
+    if (target) r.machineId = target;
+  }
+}
+
 async function pushEntity(
   tx: Tx,
   userId: string,
@@ -129,6 +177,8 @@ async function pushEntity(
   conflicts: Row[],
   /** Called for every row actually written (not for no-op replays). */
   onWrite: (before: Row | undefined, after: Row) => void,
+  /** The request's cursor was null: this device has never completed a sync. */
+  firstSync = false,
 ) {
   const spec = SPECS[entity];
   const t = spec.table;
@@ -153,6 +203,7 @@ async function pushEntity(
     else valid.push(parsed.data);
   }
   if (!valid.length) return;
+  if (entity === 'bags' || entity === 'shots') await resolveMergedMachines(tx, userId, valid);
 
   // 2. Batch-load existing rows and referenced parents (one query per table, not per record).
   //    Parents pushed earlier in this request are already written, so they are found here.
@@ -182,7 +233,12 @@ async function pushEntity(
     // Deletes win: a tombstone is final. Re-sending it is a no-op; a live version is refused
     // and the tombstone goes back in `changes` so the client converges.
     if (current?.deletedAt) {
-      if (rec.deletedAt) accepted.push(rec.id);
+      // A machine merged into another one: whatever the device sends for it is a no-op. Accept
+      // it (nothing for the user to fix) and return the tombstone so the device re-points.
+      if (current.mergedIntoId) {
+        accepted.push(rec.id);
+        conflicts.push(current);
+      } else if (rec.deletedAt) accepted.push(rec.id);
       else {
         reject(rec.id, 'deleted', `This ${entity.slice(0, -1)} was deleted on the server; apply the tombstone in changes`);
         conflicts.push(current);
@@ -215,6 +271,12 @@ async function pushEntity(
 
     // Last-write-wins by server-received time: whatever arrives last is stored.
     const now = new Date();
+    if (entity === 'machines' && firstSync && !current && !rec.deletedAt) {
+      const target = await findMergeTarget(tx, userId, fields);
+      if (target) {
+        Object.assign(fields, { deletedAt: now, mergedIntoId: target.id });
+      }
+    }
     const values = { ...fields, updatedAt: now, seq: nextSeq };
     const [row] = await tx
       .insert(t)
@@ -269,11 +331,21 @@ export const syncRoutes = new Hono<AppEnv>().post('/', async (c) => {
     const rejected: SyncRejection[] = [];
     const conflicts = { machines: [], beans: [], bags: [], shots: [] } as Record<EntityName, Row[]>;
     for (const entity of ENTITY_NAMES)
-      await pushEntity(tx, userId, entity, req.changes[entity], accepted[entity], rejected, conflicts[entity], (before, after) => {
-        if (entity !== 'shots') return;
-        learnMachines.add(after.machineId as string);
-        if (before) learnMachines.add(before.machineId as string);
-      });
+      await pushEntity(
+        tx,
+        userId,
+        entity,
+        req.changes[entity],
+        accepted[entity],
+        rejected,
+        conflicts[entity],
+        (before, after) => {
+          if (entity !== 'shots') return;
+          learnMachines.add(after.machineId as string);
+          if (before) learnMachines.add(before.machineId as string);
+        },
+        req.cursor === null,
+      );
     const pulled = await pull(tx, userId, req.cursor === null ? 0 : Number(req.cursor));
     // Server state of records refused as `deleted`, even if the cursor is already past them.
     for (const entity of ENTITY_NAMES) {
@@ -289,7 +361,7 @@ export const syncRoutes = new Hono<AppEnv>().post('/', async (c) => {
 
   // Refresh the learnedParams cache of machines whose shots changed. Never fails the sync; the
   // updated machine rows reach clients on their next pull.
-  await refreshLearnedParams(db, userId, learnMachines);
+  if (learnMachines.size) await afterResponse(c.get('deps'), () => refreshLearnedParams(db, userId, learnMachines));
 
   const body = { ...result, cursor: String(result.cursor) } as SyncResponse;
   return c.json(body);

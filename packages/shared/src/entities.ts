@@ -37,6 +37,12 @@ const machineFieldsShape = {
   targetTimeMax: z.number().positive().max(120),
   /** Owned by packages/model (per-machine sensitivity etc.). Opaque to the API. */
   learnedParams: z.record(z.string(), z.unknown()).nullable(),
+  /**
+   * Built-in preset this machine was created from (`MACHINE_PRESETS[].id`), or null for a custom
+   * machine. Optional for backward compatibility (absent in a sync push = keep the stored value).
+   * Lets the server merge a duplicate preset machine onboarded offline (CONTRACTS.md §4).
+   */
+  presetId: z.string().trim().min(1).max(80).nullable().optional(),
 };
 
 export const MACHINE_DEFAULTS = {
@@ -51,6 +57,7 @@ export const MACHINE_DEFAULTS = {
   targetTimeMin: 25,
   targetTimeMax: 30,
   learnedParams: null,
+  presetId: null,
 } as const;
 
 type MachineRangeCheck = {
@@ -78,7 +85,16 @@ const withMachineRanges = <T extends z.ZodType<MachineRangeCheck>>(schema: T) =>
 export const MachineFields = z.object(machineFieldsShape);
 export type MachineFields = z.infer<typeof MachineFields>;
 
-export const Machine = z.object({ ...RecordMeta.shape, ...machineFieldsShape });
+export const Machine = z.object({
+  ...RecordMeta.shape,
+  ...machineFieldsShape,
+  /**
+   * Server-set, read-only. On a tombstone: the live machine this duplicate was merged into.
+   * The client re-points anything local that references this id (CONTRACTS.md §4). Optional so
+   * older cached records still validate; the server always returns it.
+   */
+  mergedIntoId: Id.nullable().optional(),
+});
 export type Machine = z.infer<typeof Machine>;
 
 /** POST /api/machines. `id` is optional: send a client UUID for offline-first creation. */
@@ -99,6 +115,7 @@ export const MachineCreate = withMachineRanges(
     targetTimeMin: machineFieldsShape.targetTimeMin.optional(),
     targetTimeMax: machineFieldsShape.targetTimeMax.optional(),
     learnedParams: machineFieldsShape.learnedParams.optional(),
+    presetId: machineFieldsShape.presetId,
   }),
 );
 export type MachineCreate = z.infer<typeof MachineCreate>;

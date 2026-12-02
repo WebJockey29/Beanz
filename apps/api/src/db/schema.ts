@@ -51,6 +51,14 @@ export const machines = pgTable(
     targetTimeMin: doublePrecision('target_time_min').notNull().default(25),
     targetTimeMax: doublePrecision('target_time_max').notNull().default(30),
     learnedParams: jsonb('learned_params').$type<Record<string, unknown>>(),
+    /** Built-in preset this machine was created from (`MACHINE_PRESETS[].id`), if any. */
+    presetId: text('preset_id'),
+    /**
+     * Set on a tombstone that was merged into another machine of the same user (duplicate
+     * onboarding on a device that had never synced, see CONTRACTS.md §4 "Duplicate machines").
+     * Bags/shots later pushed with this id are re-pointed to the target.
+     */
+    mergedIntoId: uuid('merged_into_id'),
   },
   (t) => [index('machines_user_seq_idx').on(t.userId, t.seq)],
 );

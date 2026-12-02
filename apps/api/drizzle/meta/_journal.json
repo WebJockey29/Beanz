@@ -22,6 +22,13 @@
       "when": 1796166197261,
       "tag": "0002_decaf_frozen_secondary",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796194307426,
+      "tag": "0003_machine_preset_merge",
+      "breakpoints": true
     }
   ]
 }

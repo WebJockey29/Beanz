@@ -1,88 +1,222 @@
-# Hosting plan (free tier first)
+# Hosting: how Beanz runs on the internet (owner runbook)
 
-Owner: `backend-integration`. Implements D1 (commercial-ready basics on free hosting) with the
-stack in `docs/DECISIONS.md`. Nothing has been signed up for yet; deployment starts in phase 2.
+Owner: `backend-integration`. Implements D1 (free hosting with a paid upgrade path).
+Part A is the step-by-step for the owner. Part B explains how it works, for the agents.
 
-## Recommendation
+| Piece | Runs on | Cost |
+|---|---|---|
+| Web app (the PWA on your phone) | **Cloudflare Pages**, `https://<project>.pages.dev` | Free |
+| API | **Cloudflare Workers**, `https://beanz-api.<your-subdomain>.workers.dev` | Free |
+| Database | **Neon** Postgres | Free |
 
-| Piece | Service | Free tier (verify at sign-up) | Why |
+Every push to `main` on GitHub runs `.github/workflows/deploy.yml`: tests, then the database
+update, then the API, then the web app. Until the secrets below exist it does nothing and says
+"Deploy skipped" (not an error).
+
+---
+
+## Part A: owner runbook (about 20 minutes, once)
+
+You never paste a key into a chat or a file in the repo. Keys go only into the Neon, Cloudflare and
+GitHub websites.
+
+### 1. Neon (the database)
+
+1. Go to **neon.tech**, sign up (GitHub login is fine), free plan.
+2. Create a project: name `beanz`, Postgres version: the default, region: the one closest to you
+   (e.g. *AWS Europe (Frankfurt)*). It creates a database called `neondb`.
+3. On the project dashboard click **Connect**. Make sure **Connection pooling** is **on** (the
+   host name then contains `-pooler`). Copy the connection string. It looks like
+   `postgresql://neondb_owner:…@ep-something-123456-pooler.eu-central-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require`.
+   Copy it exactly as shown (Beanz handles both `sslmode` and `channel_binding`).
+4. Keep it somewhere safe (a password manager) for step 4. It contains the database password.
+
+### 2. Cloudflare (API and web app)
+
+1. Go to **dash.cloudflare.com**, sign up, free plan. No domain is needed.
+2. In the left menu open **Compute (Workers) → Workers & Pages** once. If it asks you to pick a
+   **workers.dev subdomain**, choose one (e.g. your name). The API will live at
+   `https://beanz-api.<that-subdomain>.workers.dev`.
+3. **Account ID:** on the Workers & Pages overview page it is shown in the right-hand column
+   (also in the address bar: `dash.cloudflare.com/<account-id>/…`). Copy it.
+4. **API token** (lets GitHub deploy for you): top right **profile icon → My Profile → API
+   Tokens → Create Token**. Use the **Edit Cloudflare Workers** template, then:
+   - **Add more** permission row: **Account · Cloudflare Pages · Edit**.
+   - Account Resources: **Include · <your account>**.
+   - Zone Resources: **All zones** (the template needs it; you have none, so it grants nothing).
+   - Continue → **Create Token** → copy it (it is shown only once).
+
+   The token can deploy Workers and Pages on your account only. You can delete it any time on the
+   same page, which stops deploys until you make a new one.
+
+### 3. Make the access token (keeps strangers out)
+
+The app will be on a public address, so the API only answers requests that carry your private
+access code. Make one long random code:
+
+- Mac/Linux Terminal: `openssl rand -hex 32` (64 letters and digits), or
+- a password manager's generator: 40+ characters, **letters and digits only**.
+
+Save it in your password manager as "Beanz access token".
+
+### 4. Add the GitHub secrets
+
+GitHub → the Beanz repository → **Settings → Secrets and variables → Actions → New repository
+secret**. Add these four (name exactly as written):
+
+| Name | Value |
+|---|---|
+| `CLOUDFLARE_API_TOKEN` | the token from step 2.4 |
+| `CLOUDFLARE_ACCOUNT_ID` | the account id from step 2.3 |
+| `DATABASE_URL` | the Neon connection string from step 1.3 |
+| `APP_ACCESS_TOKEN` | the access token from step 3 |
+
+Later (phase 3, real label scanning): `ANTHROPIC_API_KEY`, created at console.anthropic.com with
+a **monthly spend limit** set. Not needed now.
+
+Optional repository **variables** (same page, *Variables* tab): `PAGES_PROJECT` (default
+`beanz`), `EXTRA_CORS_ORIGINS` (only if you add your own domain later, e.g. `https://beanz.example.com`).
+
+### 5. First deploy
+
+Push to `main`, or GitHub → **Actions → Deploy → Run workflow** (branch `main`). It takes about
+5 minutes. When it is green, open the run: the **summary** shows two links:
+
+- **App**: `https://beanz.pages.dev` (or `beanz-xyz.pages.dev` if the name was taken)
+- **API**: `https://beanz-api.<subdomain>.workers.dev/api/health` should say `"status":"ok"`.
+
+If it fails, the step name tells you what is missing: "No workers.dev subdomain" → do step 2.2;
+"Migrate the database" → check `DATABASE_URL`; "Smoke test" → the access token or database.
+
+### 6. Put it on your phone
+
+- **iPhone (Safari):** open the App link → **Share → Add to Home Screen → Add**. Open Beanz from
+  the Home Screen and paste the access token when it asks (the Home Screen app has its own storage,
+  separate from Safari, so it must be entered inside the installed app).
+- **Android (Chrome):** open `https://<app>/#token=<your access token>` once. The app saves the
+  code and removes it from the address bar. Then **⋮ → Add to Home screen / Install app**.
+- Each new device asks once. To log a device out, clear the site's data.
+
+### 7. Everyday use and changes
+
+- Every push to `main` redeploys automatically. Data stays in Neon; deploys never delete it.
+- **Change the access token** (e.g. a phone was lost): update the `APP_ACCESS_TOKEN` secret on
+  GitHub, re-run **Actions → Deploy**, enter the new code on your devices.
+- **Back up**: Neon keeps 1 day of history on the free plan (restore from the Neon console,
+  *Backup & Restore*). Before risky changes, create a Neon *branch* (a free instant copy).
+
+### Free-tier limits (checked Dec 2026; confirm on the pricing pages when signing up)
+
+| Service | Free plan | What happens at the limit | Paid tier (only if you choose) |
 |---|---|---|---|
-| Web (PWA) | **Cloudflare Pages** | Unlimited static requests & bandwidth, 500 builds/month | Static Vite build; global CDN; same account as the API |
-| API | **Cloudflare Workers** | 100k requests/day, 10 ms CPU per request (I/O wait not counted) | **No cold starts**, Hono runs natively, $5/month paid tier |
-| Database | **Neon** Postgres | 0.5 GB storage, autosuspend after ~5 min idle | Real Postgres (same dialect as PGlite), branching, pooled endpoint |
+| Cloudflare Workers (API) | 100,000 requests/day, 10 ms CPU per request | Requests above the limit fail until the daily reset (00:00 UTC). **No charge.** | Workers Paid **$5/month**: 10 M requests/month, 30 s CPU |
+| Cloudflare Pages (web) | Unlimited visits and bandwidth, 500 deploys/month | Further deploys wait for next month | Pages Pro $20/month (not needed) |
+| Neon (database) | 0.5 GB storage, about 100 compute-hours/month, sleeps after 5 min idle (first request after sleep ~0.5–1 s slower) | The database pauses until next month. **No charge.** | Launch plan, usage-based (~$5+/month) |
+| Anthropic (phase 3) | Pay per scan (cents) | Stops at your spend limit | — |
 
-### Why Workers over Render free
+Realistic single-user use (a few dozen shots and syncs a day) is far below every limit. Nothing is
+charged unless you add a payment method and upgrade. What would push you to paid: many users
+(Workers 100k/day), the 10 ms CPU limit if the learning step gets heavy after thousands of shots
+(watch for "Exceeded CPU" in the Worker's logs; fix is Workers Paid), or > 0.5 GB of data
+(that's hundreds of thousands of shots, or stored label photos, which would go to R2 instead).
 
-- **Cold starts decide it.** Render's free web service sleeps after 15 min idle and takes
-  ~30–60 s to wake. Beanz is used in short bursts (morning coffee), so the *first* request of
-  most sessions would be cold. The offline queue hides that for logging shots, but a bean scan
-  is interactive: the user would wait a minute with the camera open. Workers start in
-  milliseconds. Neon's own resume adds ~0.5 s at most.
-- **Hono is built for Workers.** `createApp(deps)` (apps/api/src/app.ts) already takes the DB
-  as a dependency and uses only Web APIs (`fetch`, `crypto.randomUUID`, `FormData`), so a
-  Worker entry is ~20 lines.
-- **CPU limit is fine for us.** Requests are DB/LLM I/O. The one CPU-heavy step, EXIF stripping
-  of label photos, is done client-side (canvas re-encode) and only verified server-side with a
-  cheap byte scan. No server-side image resizing.
+---
 
-### Driver compatibility (PGlite vs Postgres)
+## Part B: how it works (for agents)
 
-- **Dev/tests:** PGlite (WASM Postgres) on Node, in-memory for tests. It does **not** run on
-  Workers and isn't meant to; production always uses `DATABASE_URL`.
-- **Production:** Drizzle `postgres-js` driver (`postgres` package), already wired in
-  `apps/api/src/db/client.ts` behind `DATABASE_URL`. postgres.js runs on Workers with the
-  `nodejs_compat` flag (TCP via `cloudflare:sockets`) and supports the transactions and
-  advisory locks `/api/sync` relies on. (Neon's HTTP driver does *not* support interactive
-  transactions, so don't switch to `neon-http`.) On Workers, create the client per request and
-  close it with `ctx.waitUntil(client.end())`; optionally put **Cloudflare Hyperdrive** (free
-  tier) in front of Neon for pooling.
-- **Migrations** never run inside the Worker (no filesystem). They run as a release step:
-  `DATABASE_URL=… npm run db:migrate` from CI (GitHub Actions secret) or a laptop.
+### Files
 
-### Phase 2 deployment work (not done yet)
+| File | Role |
+|---|---|
+| `apps/api/src/worker.ts` | Workers entry: `createWorker(connect)` → per-request `createApp(deps)` |
+| `apps/api/src/db/postgres.ts` | postgres.js + Drizzle; shared by Node, `db:migrate` and the Worker; strips libpq-only URL params |
+| `apps/api/wrangler.toml` | Worker name `beanz-api`, `nodejs_compat`, vars (`AUTH_MODE=token`, `VISION_MODE=mock`, `CORS_ORIGINS`) |
+| `apps/api/.dev.vars.example` | Local `wrangler dev` vars (copy to `.dev.vars`, gitignored) |
+| `apps/api/scripts/smoke.mjs` | Smoke test of a running API (read-only by default; `SMOKE_WRITE=1` for local DBs) |
+| `.github/workflows/deploy.yml` | Deploy pipeline (this runbook's step 5) |
 
-1. `apps/api/src/worker.ts`: `export default { fetch(req, env, ctx) { … createApp({ db, dbKind: 'postgres', config: loadConfig(env) }) … } }`.
-2. `apps/api/wrangler.toml` with `compatibility_flags = ["nodejs_compat"]`, secrets via
-   `wrangler secret put DATABASE_URL` / `ANTHROPIC_API_KEY`.
-3. GitHub Actions: on `main`, run tests → `npm run db:migrate` against Neon → `wrangler deploy`;
-   Pages builds `apps/web` (`npm run build -w @beanz/web`, output `apps/web/dist`).
-4. Web calls the API at `VITE_API_BASE_URL` (or route `/api/*` to the Worker on the same
-   domain to avoid CORS entirely).
+### Database driver on Workers
 
-**Fallback:** if Workers limits ever bite, the existing Node entry (`npm run build` →
-`node apps/api/dist/server.js`) deploys unchanged to Render, Fly.io or any container host.
+- **postgres.js over TCP** (`postgres@3.4.7`, its `workerd` build uses `cloudflare:sockets`;
+  needs `nodejs_compat`). Same driver as the Node entry and `db:migrate`, so one code path. It
+  supports the interactive transactions and `pg_advisory_xact_lock` that `/api/sync` and REST
+  writes rely on (Neon's HTTP driver does not, so `neon-http` is out). Neon's WebSocket `Pool`
+  (`@neondatabase/serverless`) would also work but can't be tested locally without Neon's
+  WebSocket proxy; postgres.js was verified end-to-end here (below).
+- **One connection per request** (`max: 1`): Workers forbid reusing a socket across requests.
+  Neon's pooled endpoint (PgBouncer, transaction mode) makes that cheap; `prepare: false` keeps
+  it PgBouncer-safe. Cloudflare **Hyperdrive** (pooling + lower latency) can be added later by
+  binding it and passing `env.HYPERDRIVE.connectionString` instead of `DATABASE_URL`.
+- Neon's connection string carries `channel_binding=require`, which postgres.js would forward to
+  the server as a startup parameter (Postgres rejects it: verified). `normalizeDatabaseUrl()`
+  drops it; TLS comes from `sslmode=require` (workerd verifies the certificate).
+- **learnedParams refresh** runs after the response via `ctx.waitUntil` (`AppDeps.background`);
+  the connection closes only after it finishes. On Node/tests it is still awaited inline.
+  Contract unchanged: the refreshed machine reaches clients on their next pull.
+- Config is parsed once per isolate. Misconfiguration (missing `DATABASE_URL`, short token,
+  `AUTH_MODE=dev` without `ALLOW_DEV_AUTH=1`) fails closed with a generic 500; the log names the
+  variable, never its value.
 
-## Environment variables per service
+### Web → API: absolute URL + CORS (not a same-origin proxy)
 
-| Variable | API (Worker / Node) | Web (Pages build) | Notes |
-|---|---|---|---|
-| `DATABASE_URL` | **secret**, required in prod | – | Neon pooled connection string, `sslmode=require` |
-| `ANTHROPIC_API_KEY` | **secret**, phase 3 | – | Never sent to the browser |
-| `VISION_MODE` | `claude` in prod (`mock` in dev/CI) | – | |
-| `AUTH_MODE` | `dev` until accounts exist | – | |
-| `CORS_ORIGINS` | `https://<project>.pages.dev,https://<custom-domain>` | – | Not needed if same-domain routing |
-| `SCAN_MAX_BYTES` | optional (default 8 MiB) | – | |
-| `PORT`, `PGLITE_DATA_DIR`, `MIGRATE_ON_START` | Node only | – | Ignored on Workers |
-| `VITE_API_BASE_URL` | – | e.g. `https://api.<domain>` | Empty = same origin |
+The Pages build sets `VITE_API_BASE_URL=https://beanz-api.<sub>.workers.dev` (the web app
+already reads it in `apps/web/src/data/store.tsx`). The Worker allows exactly the Pages origin
+(`CORS_ORIGINS`, set by the deploy workflow from the Pages project's subdomain).
 
-Local values: see `.env.example` (all optional; defaults give PGlite + mock vision).
+Why: it needs no custom domain (Worker routes on the same host need a zone; `*.pages.dev`
+can't have them), no extra hop, and no Pages Function, which would add a second billed
+invocation per API call. Auth is a Bearer header, not a cookie, so there are no third-party-cookie
+or CSRF issues. Cost: browsers send a CORS preflight for requests with `Authorization`; it is
+cached (`Access-Control-Max-Age: 7200`, Chrome caps at 2 h, Safari less), and it is answered
+without touching the database. With a custom domain later, route `app.example.com/api/*` to the
+Worker and build with an empty `VITE_API_BASE_URL` to go same-origin.
 
-## What the owner needs to sign up for (later, phase 2)
+The service worker never caches the API: it only precaches the app shell (no `runtimeCaching`),
+the API is cross-origin, and `navigateFallbackDenylist` already excludes `/api/`.
 
-1. **Cloudflare** account (free): Workers + Pages. Connect the GitHub repo to Pages; create an
-   API token for `wrangler deploy` from GitHub Actions.
-2. **Neon** account (free): one project, one database; copy the *pooled* connection string.
-3. **Anthropic Console** (phase 3): API key with a monthly spend limit set.
-4. Optional: a domain (≈ $10/year, can be bought through Cloudflare).
+### Migrations against Neon
 
-Store all secrets in Cloudflare (Worker secrets) and GitHub Actions secrets. Never in the repo.
+`DATABASE_URL='<neon url>' npm run db:migrate` (CI does this before deploying the Worker). Uses
+the same URL as the Worker (pooled is fine: each migration runs in one transaction). Idempotent:
+re-running applies nothing. Verified with a Neon-format URL (`?sslmode=require&channel_binding=require`)
+against Postgres 16 over TLS. Migrations are forward-only and additive, so the old Worker keeps
+working during the minute between migrate and deploy.
 
-## Upgrade path when commercial
+### Verify locally (what was run for phase 2)
 
-- **Workers Paid** ($5/month): 10M requests, 30 s CPU per request, no daily cap.
-- **Neon Launch** (usage-based): more storage/compute, no autosuspend if desired, point-in-time restore.
-- **Pages**: stays free for static hosting at any realistic scale.
-- **Accounts:** swap the dev-user middleware for real auth (see CONTRACTS.md); no schema change.
+```sh
+# A real Postgres on localhost (here: Postgres 16 with a TLS cert from a throwaway local CA)
+DATABASE_URL='postgresql://beanz:…@localhost:5432/beanz?sslmode=require&channel_binding=require' npm run db:migrate
+cp apps/api/.dev.vars.example apps/api/.dev.vars   # fill DATABASE_URL + APP_ACCESS_TOKEN
+NODE_EXTRA_CA_CERTS=/path/to/local-ca.crt npm run dev:worker -w @beanz/api   # wrangler dev --local
+SMOKE_URL=http://localhost:8788 SMOKE_TOKEN=… SMOKE_WRITE=1 SMOKE_ORIGIN=http://localhost:5174 node apps/api/scripts/smoke.mjs
+npm run build:worker -w @beanz/api                 # wrangler deploy --dry-run → dist/worker (~220 KB gzip)
+```
+
+Not verifiable here: Neon itself, the real Cloudflare network, CPU-time accounting (10 ms on
+free; measured locally: app construction 0.16 ms/request, `learnMachine` over 400 shots 3.6 ms),
+and the deploy workflow's Cloudflare API calls.
+
+### Environment variables
+
+| Variable | API (Worker) | API (Node, local) | Web build | Notes |
+|---|---|---|---|---|
+| `DATABASE_URL` | **secret**, required | optional (PGlite when unset) | – | Neon pooled string |
+| `APP_ACCESS_TOKEN` | **secret**, required | only with `AUTH_MODE=token` | – | ≥ 32 chars |
+| `AUTH_MODE` | `token` (wrangler.toml) | `dev` | – | Worker refuses `dev` unless `ALLOW_DEV_AUTH=1` (local only) |
+| `ANTHROPIC_API_KEY` | **secret**, phase 3 | phase 3 | – | Never sent to the browser |
+| `VISION_MODE` | `mock` now, `claude` in phase 3 | `mock` | – | |
+| `CORS_ORIGINS` | set by the deploy workflow (Pages origin + `EXTRA_CORS_ORIGINS`) | localhost | – | |
+| `SCAN_MAX_BYTES` | 8 MiB (wrangler.toml) | optional | – | |
+| `PORT`, `PGLITE_DATA_DIR`, `MIGRATE_ON_START` | ignored | Node only | – | |
+| `VITE_API_BASE_URL` | – | – | Worker URL (set by the workflow) | Empty = same origin (dev proxy) |
+
+### Fallback and upgrade path
+
+- If Workers limits ever bite: `npm run build` → `node apps/api/dist/server.js` runs unchanged on
+  Render, Fly.io or any container host (set `AUTH_MODE=token` + `APP_ACCESS_TOKEN` there too).
+- **Accounts:** add an auth mode that verifies a session/JWT from the same `Authorization` header
+  (CONTRACTS.md §5); no schema change.
 - **Image storage** (if scans are kept): Cloudflare R2 (10 GB free, no egress fees).
 - Everything is standard Postgres + a portable Hono app, so moving to AWS/GCP/Fly later is a
   driver/entry-point change, not a rewrite.

@@ -4,6 +4,7 @@ import type { PgColumn } from 'drizzle-orm/pg-core';
 import type { z } from 'zod';
 import { Id, LIST_LIMIT_MAX } from '@beanz/shared';
 import type { AppEnv } from '../app';
+import { afterResponse } from '../background';
 import type { Db } from '../db/client';
 import { lockUser } from '../db/lock';
 import { refIssues, type Ref } from '../db/refs';
@@ -135,7 +136,7 @@ export function resourceRoutes(spec: ResourceSpec) {
           .returning();
         return inserted!;
       });
-      await spec.afterWrite?.(db, userId, undefined, row);
+      if (spec.afterWrite) await afterResponse(c.get('deps'), () => spec.afterWrite!(db, userId, undefined, row));
       return c.json(spec.toDto(row), 201);
     })
 
@@ -161,7 +162,7 @@ export function resourceRoutes(spec: ResourceSpec) {
           .returning();
         return [current, updated!] as const;
       });
-      await spec.afterWrite?.(db, userId, before, row);
+      if (spec.afterWrite) await afterResponse(c.get('deps'), () => spec.afterWrite!(db, userId, before, row));
       return c.json(spec.toDto(row));
     })
 
@@ -180,7 +181,7 @@ export function resourceRoutes(spec: ResourceSpec) {
         if (!row) throw notFound(spec.label);
         return row;
       });
-      await spec.afterWrite?.(db, userId, deleted, deleted);
+      if (spec.afterWrite) await afterResponse(c.get('deps'), () => spec.afterWrite!(db, userId, deleted, deleted));
       return c.body(null, 204);
     });
 }

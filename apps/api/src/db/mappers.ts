@@ -32,6 +32,8 @@ export const machineDto = (r: MachineRow): Machine => ({
   targetTimeMin: r.targetTimeMin,
   targetTimeMax: r.targetTimeMax,
   learnedParams: r.learnedParams ?? null,
+  presetId: r.presetId ?? null,
+  mergedIntoId: r.mergedIntoId ?? null,
 });
 
 export const beanDto = (r: BeanRow): Bean => ({

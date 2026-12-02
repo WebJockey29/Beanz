@@ -15,8 +15,15 @@ const EnvSchema = z.object({
   MIGRATE_ON_START: bool.optional(),
   /** Comma-separated list of browser origins allowed by CORS. */
   CORS_ORIGINS: z.string().default('http://localhost:5173,http://localhost:5174'),
-  /** 'dev' = every request is the fixed dev user. Real auth slots in here later. */
-  AUTH_MODE: z.enum(['dev']).default('dev'),
+  /**
+   * 'dev'   = every request is the fixed dev user (local only).
+   * 'token' = single-owner deployment: every /api request except GET /api/health must carry
+   *           `Authorization: Bearer <APP_ACCESS_TOKEN>`; it then acts as the owner (the dev user id).
+   * Real accounts (session/JWT) slot in here later.
+   */
+  AUTH_MODE: z.enum(['dev', 'token']).default('dev'),
+  /** Long random secret (≥ 32 chars) required when AUTH_MODE=token. Worker secret, never committed. */
+  APP_ACCESS_TOKEN: z.string().optional(),
   /** 'mock' returns a fixture extraction; 'claude' calls the vision model (phase 3). */
   VISION_MODE: z.enum(['mock', 'claude']).default('mock'),
   ANTHROPIC_API_KEY: z.string().optional(),
@@ -30,7 +37,8 @@ export type Config = {
   pgliteDataDir: string | undefined;
   migrateOnStart: boolean;
   corsOrigins: string[];
-  authMode: 'dev';
+  authMode: 'dev' | 'token';
+  appAccessToken: string | undefined;
   visionMode: 'mock' | 'claude';
   anthropicApiKey: string | undefined;
   scanMaxBytes: number;
@@ -45,10 +53,18 @@ export function loadDotEnv(path = '.env') {
   }
 }
 
-export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
-  // Treat empty strings as unset so `.env` lines like `DATABASE_URL=` behave.
-  const cleaned = Object.fromEntries(Object.entries(env).filter(([, v]) => v !== undefined && v !== ''));
-  const e = EnvSchema.parse(cleaned);
+export function loadConfig(env: Record<string, unknown> = process.env): Config {
+  // Treat empty strings as unset so `.env` lines like `DATABASE_URL=` behave. Non-strings are
+  // Worker bindings (not config) and are ignored.
+  const cleaned = Object.fromEntries(Object.entries(env).filter(([, v]) => typeof v === 'string' && v !== ''));
+  const e = EnvSchema.superRefine((v, ctx) => {
+    if (v.AUTH_MODE === 'token' && (v.APP_ACCESS_TOKEN ?? '').length < 32)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['APP_ACCESS_TOKEN'],
+        message: 'AUTH_MODE=token needs APP_ACCESS_TOKEN of at least 32 characters (e.g. `openssl rand -hex 32`)',
+      });
+  }).parse(cleaned);
   const dataDir = e.PGLITE_DATA_DIR === 'memory://' ? undefined : e.PGLITE_DATA_DIR;
   return {
     nodeEnv: e.NODE_ENV,
@@ -60,6 +76,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       .map((s) => s.trim())
       .filter(Boolean),
     authMode: e.AUTH_MODE,
+    appAccessToken: e.APP_ACCESS_TOKEN,
     visionMode: e.VISION_MODE,
     anthropicApiKey: e.ANTHROPIC_API_KEY,
     scanMaxBytes: e.SCAN_MAX_BYTES,

@@ -1,0 +1,29 @@
+# Cloudflare Worker for the Beanz API. Deployed by .github/workflows/deploy.yml (see docs/HOSTING.md).
+# No secrets in this file. Secrets are set on the Worker (the deploy workflow copies them from
+# GitHub Actions secrets with `wrangler secret bulk`):
+#   DATABASE_URL       Neon connection string (pooled endpoint, ?sslmode=require)
+#   APP_ACCESS_TOKEN   long random owner token (AUTH_MODE=token)
+#   ANTHROPIC_API_KEY  phase 3 (VISION_MODE=claude)
+# Local run: copy .dev.vars.example to .dev.vars (gitignored), then `npm run dev:worker -w @beanz/api`.
+name = "beanz-api"
+main = "src/worker.ts"
+compatibility_date = "2026-11-15"
+# postgres.js reaches Neon over TCP (cloudflare:sockets) and reads process.env: both need this.
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+preview_urls = false
+
+[vars]
+AUTH_MODE = "token"
+VISION_MODE = "mock"
+# Browser origins allowed by CORS. The deploy workflow replaces this with the Pages origin
+# (`--var CORS_ORIGINS:https://<project>.pages.dev`). Add a custom domain here or in the workflow.
+CORS_ORIGINS = "http://localhost:5174"
+SCAN_MAX_BYTES = "8388608"
+
+[dev]
+# `npm run dev:worker -w @beanz/api`; 8787 is the Node dev API.
+port = 8788
+
+[observability]
+enabled = true
