@@ -77,7 +77,7 @@ Status values: `todo` · `in-progress` · `review` · `done` · `blocked`
 | 0. Foundation | Monorepo skeleton; contracts + DB schema; hosting plan; UX design system & flows; model ported to TS package; test harness (Vitest, API, Playwright, CI); legacy baseline | all | done |
 | 1. Machines + offline store | Barista Express preset + custom machine config page; model v1.1 (realistic simulator, linear vs log-time, any grind scale); IndexedDB store + sync queue; beans/bags/shots API | frontend, backend, model, tester | done |
 | 2. Go live | Workers + Neon deploy (owner signs up; no keys in chat); CI deploy workflow; code-splitting; offline-first-launch duplicate-machine fix; prod-build e2e; legacy import deprioritised | backend, frontend, tester | done (awaiting owner sign-up + first deploy) |
-| 3. Bean scan | Camera capture → upload → vision extraction → editable bean profile | frontend, backend, model (prompt/schema), tester | todo |
+| 3. Bean scan | Camera capture → upload → vision extraction → editable bean profile | frontend, backend, model (prompt/schema), tester | in-progress |
 | 4. Prediction v2 | Bean-feature priors, per-machine learning, confidence and explanation; offline evaluation harness | model, backend, tester | todo |
 | 5. Feedback loop & polish | Feedback tags + notes feed the model; PWA install; accessibility; error and empty states | frontend, model, tester | todo |
 
