@@ -2,6 +2,10 @@
 
 Newest first. Each entry records the decision, the reasoning, and who decided.
 
+## 2026-12-02: Phase order (owner)
+
+Phase 2 (go live) comes before phase 3 (real bag scanning), so the owner can use the app on their phone at the machine. Legacy import stays deprioritised because the owner has no history.
+
 ## 2026-12-01: Model v1.1 adopted (manager approved)
 
 The new Bayesian engine with a **linear** time form becomes the default prediction model. It beat the legacy model on every grinder and scenario, including the research-driven realistic simulator; for example, on the Barista Express realistic scenario mean shots to dial in fell from 2.26 to 2.09, with 89% of bags dialled in within 3 shots. **Log-time was not adopted.** It was slightly worse even when the true curve was log-shaped, so it stays available as an option. Re-evaluate both forms once real shots exist. The legacy port stays exported for comparison. Contract additions are queued for round 2: `Shot.secondarySetting`, `Bean.isDecaf`, a frozen-beans flag, and persisting `learnedParams`.
