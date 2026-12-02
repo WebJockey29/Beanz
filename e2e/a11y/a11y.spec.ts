@@ -30,6 +30,10 @@ const PAGES: { name: string; path: string; prepare?: (p: import('@playwright/tes
     path: `/beans/scan?stage=error&error=${kind}`,
   })),
   { name: 'New bean', path: '/beans/new' },
+  // Phase 5: edit a bean (§5.5b). Dialogs, the next-bag card, record problems, the sync-problems sheet and
+  // the install hint need real state: they are axe-checked inside e2e/web/polish-phase5.spec.ts.
+  { name: 'Edit bean', path: '/beans/b0000000-0000-4000-8000-000000000001', prepare: async (p) => expect(p.getByTestId('bean-form')).toBeVisible() },
+  { name: 'Edit bean, unknown id', path: '/beans/00000000-0000-4000-8000-00000000dead', prepare: async (p) => expect(p.getByTestId('bean-edit-missing')).toBeVisible() },
   { name: 'Machines', path: '/machines' },
   { name: 'New machine', path: '/machines/new' },
   { name: 'Edit machine', path: `/machines/${EXPRESS}` },

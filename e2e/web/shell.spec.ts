@@ -321,11 +321,21 @@ test.describe('scan flow stages (?stage=)', () => {
   });
 
   test('choosing the fixture photo runs uploading → review (mock, client-side)', async ({ page }) => {
+    // The demo upload is short: under a loaded parallel run the uploading stage (and its thumbnail) could
+    // come and go between two polls of toBeVisible() (seen once in the Phase 5 full run). Record what was
+    // rendered with a MutationObserver instead, so the check no longer depends on polling timing.
+    await page.addInitScript(() => {
+      const seen: Record<string, boolean> = {};
+      (window as unknown as { __seen: Record<string, boolean> }).__seen = seen;
+      new MutationObserver(() => {
+        if (document.querySelector('[data-testid="scan-uploading"]')) seen.uploading = true;
+        if (document.querySelector('[data-testid="scan-uploading"] img[alt="Your photo of the bag"]')) seen.thumb = true;
+      }).observe(document, { childList: true, subtree: true, attributes: true });
+    });
     await page.goto(demo('/beans/scan'));
     await page.getByTestId('scan-library-input').setInputFiles('e2e/fixtures/bag-synthetic.jpg');
-    await expect(page.getByTestId('scan-uploading')).toBeVisible();
-    await expect(page.getByRole('img', { name: 'Your photo of the bag' })).toBeVisible();
     await expect(page.getByTestId('bean-form')).toBeVisible({ timeout: 10_000 });
+    expect(await page.evaluate(() => (window as unknown as { __seen: Record<string, boolean> }).__seen)).toEqual({ uploading: true, thumb: true });
   });
 });
 

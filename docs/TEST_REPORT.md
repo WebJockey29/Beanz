@@ -2,6 +2,76 @@
 
 Owner: `e2e-tester`. Newest run first.
 
+## 2026-12-02: Phase 5 polish: scan-later retry, edit a bean, finish a bag, per-record sync problems, install hint
+
+- **Commit:** `80714d3`, plus the uncommitted e2e changes from this round: new `e2e/web/polish-phase5.spec.ts` (13 tests), 2 Phase 5
+  screens added to `e2e/a11y/a11y.spec.ts`, and a race fix in `e2e/web/shell.spec.ts` (see below). No spec used `sync-flagged`; the new
+  problems journey asserts it is gone.
+- **Environment:** Node 22.23.5, npm 10.9.9, preinstalled Chromium.
+- **Verdict: PASS with one bug (marked `test.fail()`).** Every Phase 5 journey works end to end. The one bug: a queued scan that gets a
+  502 is failed at once instead of retried on the timer.
+
+### Results by layer
+
+| Layer | Command | Passed | Failed | Notes |
+|---|---|---|---|---|
+| Typecheck (workspaces) | `npm run typecheck` | 4/4 | 0 | |
+| Typecheck (e2e) | `npx tsc -p e2e/tsconfig.json` | ✓ | 0 | |
+| Unit: model / shared / api / web | `npm test` | 110 / 17 / 94 (+1 skipped) / 73 | 0 | skip = opt-in live scan test |
+| Unit: legacy | 〃 | 16 | 0 | |
+| Build | `npm run build` | ✓ | 0 | web 53 precache entries (869 KiB); api `dist/server.js` |
+| E2E `phone`: polish-phase5 (new) | `npm run test:e2e` | 12 (+1 expected fail) | 0 | |
+| E2E `phone`: a11y, new screens | 〃 | 4 | 0 | Edit bean, Edit bean (unknown id): names + axe |
+| E2E everything else | 〃 | 215 | 0 | unchanged suite |
+| **E2E total** | | **232** (incl. 1 `test.fail`) | **0** | 3.4 min |
+| New spec, stability | `--repeat-each 3` (4 workers, then 2 workers) | 39 + 39 | 0 | no flakes |
+
+### What the new tests cover
+
+- **Scan later, retry with backoff** (`page.clock`, no real waiting): photo queued offline → 10 min offline = **0** attempts → online with
+  `/api/scan` unreachable (connection refused) → attempt at once, then exactly at **+30 s, +60 s, +2 min, +4 min, +5 min, +5 min**
+  (each checked just before and just after the due time) → offline again = timer dropped (20 min, no attempt) → online with the server up →
+  read at once, toast, `scan-queued-ready` → queue empty = no more timers (30 min). Second test: server recovers between retries → the next
+  timed retry reads it, "Check details" opens the review.
+- **Edit a bean:** pencil `bean-edit-<id>` (the row still brews) → `/beans/:id` prefilled, no flags, "Save changes" → name, roast
+  (light → dark), origin, process → toast, list updated → the server has the same id with the edits and `source: 'manual'` kept → Brew
+  starts coarser. Unknown id → `bean-edit-missing` → back to Beans.
+- **Finish a bag:** 3 too-fast shots at 14 → `brew-finish-bag` → dialog (Cancel keeps it) → confirm → toast → `brew-next-bag` with Scan /
+  Pick / Same, no recommendation → server bag has `finishedAt`; History keeps 3 shots, "finished" → **Another bag of the same** → new open
+  bag of the same bean on the same machine (server), reason "previous bag". The card's setting equals `recommend()` (apps/web glue +
+  `@beanz/model`, run in Node on the server data) **with** the finished bag, which differs from a cold start and is finer than 14; survives a
+  reload. Undo reopens the bag (server `finishedAt: null`); Scan/Pick navigate.
+- **Per-record problems** (`/api/sync` forwarded to the real API with the chosen records taken out of the push and returned as
+  `validation_error`, `retryable: false`): refused bean edit → `record-problem-<id>` on the Beans row and on `/beans/:id` with the reason,
+  badge `data-flagged=1` ("1 change couldn't be saved…"), `sync-flagged` absent → badge opens `sync-problems` → Discard → confirm → the
+  server copy is back (also after reload), badge cleared → a new edit refused → server fixed → **Try again** resends it → server has it.
+  Refused new shot → problem on its History row; Discard removes it (server never had it, `GET /api/shots/:id` 404) and the recommendation
+  returns to its earlier value. Try again while still refused → the problem comes back; after the fix → synced.
+- **Install hint:** Chromium (synthetic `beforeinstallprompt`): hidden until installable → **Install app** calls `prompt()` once → gone,
+  also after reload. **Not now** → never again (reload, new tab). iPhone Safari UA: Share → Add to Home Screen copy, "Got it", no install
+  button; stays across a reload of the same visit, **not** shown on the next app start (new tab), dismissed for good.
+- **axe** (no critical/serious, WCAG 2.2 AA tags) on: Edit bean, Edit bean missing, finish dialog, next-bag card, Beans and History with a
+  record problem, sync-problems sheet, discard dialog, install hint (Chromium and iOS). **Zero** violations of those impacts.
+
+### Bugs
+
+| # | Owner | Severity | Where | Repro |
+|---|---|---|---|---|
+| 1 | `frontend-ux` | minor | `apps/web/src/data/scan-queue.ts` (`drainScanQueue`) + `lib/backoff.ts` (`scanRetryAction`) | Queue a photo offline → go online while `/api/scan` answers **502 `upstream_error`** → the photo is marked `failed` at once ("Beanz couldn't read your saved bag photo"); no timed retry, though the server recovers 30 s later. Only a network failure (status 0) starts the backoff. A real "server down" (Worker error, gateway 502/503/504, overloaded vision) arrives as 5xx, so it never gets the retry. CONTRACTS says 502 = "try again". Expected: retryable 5xx keep the photo pending and follow the 30 s → 5 min backoff. `test.fail()`: `polish-phase5.spec.ts` "server answers 502 …". |
+
+### Test fix (not a product bug)
+
+- `shell.spec.ts` "choosing the fixture photo runs uploading → review" failed once in the first full run (2 of 3 isolated reruns passed):
+  the demo upload is so short that the uploading stage and its thumbnail could come and go between two `toBeVisible()` polls. It now
+  records the rendered stages with a `MutationObserver`; 10/10 on `--repeat-each 10`, then green in the full run.
+
+### Gaps noticed (not bugs)
+
+- Discarding a never-synced record logs a browser 404 (`GET /api/<entity>/:id`). Expected by design; allowed in that test only.
+- The install hint's real `beforeinstallprompt` (installable PWA on `preview`) and real iOS Safari are not exercised: the event is
+  synthetic and iOS is a UA override on Chromium.
+- The record-problem block on a **machine card** and on a **bag** (History section / bean row) is not driven end to end (bean and shot are).
+
 ## 2026-12-02: Phase 3 (real bag scanning): `/api/scan` claude/mock, extraction spec, web camera flow
 
 - **Commit:** `64540e1`, plus the uncommitted e2e changes from this round: new `e2e/web/scan-phase3.spec.ts`, new
