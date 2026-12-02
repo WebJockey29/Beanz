@@ -19,6 +19,16 @@ const PAGES: { name: string; path: string; prepare?: (p: import('@playwright/tes
   { name: 'Scan review', path: '/beans/scan?stage=review' },
   { name: 'Scan error', path: '/beans/scan?stage=error' },
   { name: 'Scan offline', path: '/beans/scan?offline=1' },
+  // Phase 3 scan states (UX_DESIGN §5.2): not set up, and each designed error view.
+  { name: 'Scan not set up', path: '/beans/scan?scanReady=0' },
+  { name: 'Scan review, More details open', path: '/beans/scan?stage=review', prepare: async (p) => {
+    const more = p.getByTestId('bean-more');
+    if ((await more.getAttribute('open')) === null) await p.getByTestId('bean-more-toggle').click();
+  } },
+  ...(['offline', 'too_large', 'unsupported', 'not_coffee', 'unreadable', 'rate_limited', 'upstream', 'not_set_up', 'locked', 'bad_photo'] as const).map((kind) => ({
+    name: `Scan error: ${kind}`,
+    path: `/beans/scan?stage=error&error=${kind}`,
+  })),
   { name: 'New bean', path: '/beans/new' },
   { name: 'Machines', path: '/machines' },
   { name: 'New machine', path: '/machines/new' },

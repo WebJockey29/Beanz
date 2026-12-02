@@ -2,8 +2,8 @@ import type { AddressInfo } from 'node:net';
 import { serve } from '@hono/node-server';
 import { expect, test as base, type BrowserContext, type Page } from '@playwright/test';
 import { sql } from 'drizzle-orm';
-import { createApp } from '../../apps/api/src/app';
-import { testConfig } from '../../apps/api/src/config';
+import { createApp, type AppDeps } from '../../apps/api/src/app';
+import { testConfig, type Config } from '../../apps/api/src/config';
 import { createDb, type DbHandle } from '../../apps/api/src/db/client';
 import { E2E_ACCESS_TOKEN, PORTS, url } from './constants';
 
@@ -280,4 +280,50 @@ export async function expectNoHorizontalOverflow(page: Page) {
       .map((el) => `${el.tagName.toLowerCase()}${el.className ? '.' + String(el.className).split(' ').join('.') : ''}`),
   }));
   expect(m.scroll, `horizontal overflow (${m.scroll}px > ${m.client}px): ${m.offenders.join(', ')}`).toBeLessThanOrEqual(m.client);
+}
+
+/**
+ * A private Beanz API with its own config (e.g. `VISION_MODE=claude` without a key, a small
+ * `SCAN_MAX_BYTES`, an injected vision client): the real Hono app on its own in-memory PGlite.
+ * `attach(ctx)` replaces the context's default `/api/*` routing (the `api` fixture) with this app.
+ * Call `close()` at the end of the test.
+ */
+export async function startCustomApi(overrides: Partial<Config>, deps: Pick<AppDeps, 'vision'> = {}) {
+  const handle = await createDb({});
+  await handle.migrate();
+  const app = createApp({ db: handle.db, dbKind: handle.kind, config: testConfig(overrides), ...deps });
+  const calls: string[] = [];
+  const inflight = new Set<Promise<unknown>>();
+  return {
+    app,
+    calls,
+    async attach(ctx: BrowserContext) {
+      await ctx.unrouteAll({ behavior: 'ignoreErrors' });
+      await ctx.route('**/api/**', (route) => {
+        const req = route.request();
+        const u = new URL(req.url());
+        calls.push(`${req.method()} ${u.pathname}`);
+        const body = req.postDataBuffer();
+        const p = (async () => {
+          const res = await app.fetch(
+            new Request(`http://beanz.test${u.pathname}${u.search}`, {
+              method: req.method(),
+              headers: req.headers(),
+              body: body && req.method() !== 'GET' && req.method() !== 'HEAD' ? new Uint8Array(body) : undefined,
+            }),
+          );
+          await route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers.entries()), body: Buffer.from(await res.arrayBuffer()) });
+        })().catch((e: unknown) => {
+          if (!/closed|disposed|already handled/i.test(String(e))) throw e;
+        });
+        inflight.add(p);
+        return p.finally(() => inflight.delete(p));
+      });
+    },
+    request: (path: string, init?: RequestInit) => app.fetch(new Request(`http://beanz.test${path}`, init)),
+    async close() {
+      await Promise.allSettled([...inflight]);
+      await handle.close();
+    },
+  };
 }

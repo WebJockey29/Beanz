@@ -2,6 +2,93 @@
 
 Owner: `e2e-tester`. Newest run first.
 
+## 2026-12-02: Phase 3 (real bag scanning): `/api/scan` claude/mock, extraction spec, web camera flow
+
+- **Commit:** `64540e1`, plus the uncommitted e2e changes from this round: new `e2e/web/scan-phase3.spec.ts`, new
+  `e2e/api/scan-phase3.spec.ts`, new `e2e/support/vision-stub.ts`, `startCustomApi` in `e2e/support/fixtures.ts`, 12 scan states
+  added to `e2e/a11y/a11y.spec.ts`.
+- **Environment:** Node 22.23.5, npm 10.9.9, preinstalled Chromium. No `ANTHROPIC_API_KEY` in this session: no real Claude call was made.
+- **Verdict: PASS.** J1 now runs end to end through the real scan pipeline. No bugs found, no `test.fail()` markers.
+
+### Results by layer
+
+| Layer | Command | Passed | Failed | Notes |
+|---|---|---|---|---|
+| Typecheck (workspaces) | `npm run typecheck` | 4/4 | 0 | |
+| Typecheck (e2e) | `npx tsc -p e2e/tsconfig.json` | ✓ | 0 | |
+| Unit: model / shared / api / web | `npm test` | 110 / 17 / 94 (+1 skipped) / 56 | 0 | the skip is the opt-in live test (`scan-live.test.ts`) |
+| Unit: legacy | 〃 | 16 | 0 | |
+| Build | `npm run build` | ✓ | 0 | web 50 precache entries (850 KiB); api `dist/server.js` |
+| E2E `phone`: scan-phase3 (new) | `npm run test:e2e` | 13 | 0 | J1 full, error states, offline queue |
+| E2E `api`: scan-phase3 (new) | 〃 | 9 | 0 | daily cap, no-key server, VISION_MODE default |
+| E2E `phone`: a11y, new scan states | 〃 | 24 | 0 | 12 states × (names + axe); **zero** axe violations of any impact |
+| E2E everything else | 〃 | 169 | 0 | unchanged Phase 1–2 suite |
+| **E2E total** | | **215** | **0** | 2.5 min, 2 workers |
+| New specs, stability | `--repeat-each 3` (2 workers: both files; 4 workers: web file) | 66 + 39 | 0 | no flakes |
+
+### What the new tests cover
+
+- **J1 full, mock vision** (`scan-phase3` "onboard → Scan → …"): onboarding → `/beans/scan` → the fixture photo through the file input
+  → uploading → review. The intercepted `POST /api/scan` multipart `image` part is `image/jpeg`, starts `FF D8 FF`, carries no EXIF
+  segment (canvas re-encode) and is under `SCAN_VISION_MAX_BYTES` (3.75 MiB). Review: exactly one flag (`roastLevel`, the server's
+  `checkThis`) with `bean-evidence-roastLevel` "Light roast", summary "1 field needs a quick check", the mock warning in
+  `scan-warnings`, **More details** open with `bean-producer` filled. Editing roast level clears the flag → Save → Brew toast
+  "… saved. Here's your starting grind." and a recommendation. Via the API: the bean has every extracted field (incl. `altitudeRangeM`,
+  `producer`, `species`, `intendedUse`, `netWeightG`, `isBlend`, `isDecaf: false` from null, `source: 'scan'`, `extractionConfidence`),
+  `roastLevel` is the edit and `roastLevelBasis` was dropped (edited); one bag on the onboarded machine.
+- **J1 with `VISION_MODE=claude` and a recorded upstream** (`e2e/support/vision-stub.ts`): the real Anthropic SDK and the real
+  `@beanz/model` spec (`normalise`) run; only `fetch` is replaced (no network). The upstream request carries the JPEG as a base64 image block;
+  the review shows the spec's `checkThis` (variety, process) and their evidence, altitude as the range midpoint; the saved bean matches.
+- **Error states, real server responses:** `VISION_MODE=claude` with no key → health `scanReady:false` → `scan-not-ready` notice, camera
+  and library buttons disabled, manual entry primary; a forced upload gets the real **503** → neutral (not red) "Scanning isn't set up yet"
+  → manual entry. Server with `SCAN_MAX_BYTES=4096` → real **413** → "This photo is too big to send" → Retake. A text file named
+  `label.jpg` is sent as-is → real **415** → "Beanz can't open this photo". An undecodable HEIC fails client-side with **no upload**.
+  Connection refused mid-upload → "You're offline" → `scan-error-save-later`.
+- **Error states, `page.route` with the contract's bodies:** 422 `not_a_coffee_bag` (Retake, no retry), 429 `scan_limit_reached` with
+  `{limit, resetsAt}` (manual entry primary, no retry), 502 `upstream_error` (Try again resends the **same** prepared photo, byte for byte,
+  and the real mock scan then succeeds), 401 → `scan-enter-code` opens the access-code sheet. Cancel mid-upload returns to capture and no
+  late review appears.
+- **Offline scan later:** offline → `scan-save-later` opens the camera input (`capture=environment`) → "Photo saved" → `scan-queued`
+  "1 photo is waiting" with **no** scan request → online → scanned once automatically → toast "Your saved bag photo has been read." →
+  `scan-queued-ready` (axe-checked) → toast **Check details** → `?queued=` review with flags → Save → recommendation; the queue entry is gone
+  and the server has one `source: 'scan'` bean. The "server down during upload" variant is drained on the next app start (reload).
+- **Daily cap (API, real app built from env vars via `loadConfig`):** `SCAN_DAILY_LIMIT=2`: two claude-mode scans pass, the third is
+  429 `scan_limit_reached` with `details {limit: 2, resetsAt: next UTC midnight}` and never reaches the model. Free failures don't count:
+  400 (empty), 415 (not an image; HEIC in claude mode), 413 (> 3.75 MiB in claude mode) never reach the model; a rejected key (503) and
+  overloaded-after-retry (502) are refunded. Billed failures do count: a refusal (502) and `not_a_coffee_bag` (422). `SCAN_DAILY_LIMIT=0`
+  disables scanning. Unset `VISION_MODE` resolves to claude with a key and mock without.
+- **Note on "the third *mock* scan":** `VISION_MODE=mock` returns the fixture before the quota is taken, so mock scans are **never** capped
+  (asserted: 4 mock scans with `SCAN_DAILY_LIMIT=2` all succeed). That matches CONTRACTS ("only scans that reach the model count"), so the cap
+  is tested in claude mode with the stubbed upstream.
+
+### Live check (manual, opt-in; never run in CI)
+
+The backend's live test reads `e2e/fixtures/bag-synthetic.jpg` through the real Claude API (a few cents). It is skipped unless both
+variables are set (confirmed: `npm test -w @beanz/api -- scan-live` → 1 skipped).
+
+```bash
+LIVE_VISION=1 ANTHROPIC_API_KEY=sk-ant-… npm test -w @beanz/api -- scan-live
+# optional: VISION_MODEL=<model id> to try another model
+```
+
+Then a by-hand check on a phone-size browser: put the key in `apps/api/.env` with `VISION_MODE=claude`, `npm run dev`, scan a real bag
+at `http://localhost:5174/beans/scan`, and confirm the review, flags and evidence look right. Record the result here.
+
+### Unverified until a live key exists
+
+- The real Messages API accepting the request as sent (structured-output schema via `output_config.format`, the server-side fallback beta,
+  effort `low`), real latency against the 30 s per-attempt timeout, and real token/cost figures.
+- Extraction quality on real labels (photos, glare, curved bags, non-English labels); whether the 0.6 `checkThis` threshold flags the right fields.
+- Real upstream failure shapes (429/529 with `retry-after`, refusals, a revoked key → 503) — only scripted here.
+- Real phone cameras: iOS/Android capture input, EXIF orientation of real photos, HEIC from iPhone through Safari's `<img>` decode,
+  multi-MB originals shrinking under 1.5 MB. Only Chromium with a 600×800 fixture is tested.
+- The Worker runtime with `VISION_MODE=claude` (SDK on workerd, base64 of a ~1 MB image under the CPU limit).
+
+### Gaps noticed (not bugs)
+
+- `ScanQueueRunner` only retries on an `online` event, a queue change, or app start. If the server (not the network) was down when a photo
+  was queued, the photo waits until the next of those (verified: a reload drains it). A periodic retry would help (`frontend-ux`).
+
 ## 2026-12-02: Phase 2 (go live): production build + token auth, machine merge, deletes, Worker
 
 - **Update (manager, 2026-12-02, re-verified):** the `deleted`-rejection badge bug is fixed (`apps/web/src/data/sync-engine.ts`), delete-a-shot was added in History, and the `test.fail()` marker was removed. Full run: **e2e 169/169**, unit tests 88/17/67/37/16 all passing. **Phase 2 verdict: PASS.** Still unverified until the first real deploy: Neon, the Cloudflare runtime, deploy.yml wiring, and the iPhone token flow.
