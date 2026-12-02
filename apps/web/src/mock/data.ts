@@ -206,6 +206,13 @@ export const scanResult: ScanResponse = {
   warnings: [],
 };
 
+/** What the label said for the low-confidence fields (review demo, `?stage=review`). */
+export const scanEvidence: Partial<Record<keyof ScanResponse['profile'], string>> = {
+  altitudeM: '2,000–2,200 masl',
+  variety: 'Ethiopian landraces',
+  roastLevel: 'Roasted for filter & espresso',
+};
+
 export type MachinePreset = { key: string; label: string; fields: Partial<MachineFields> & Pick<MachineFields, 'name' | 'scaleMin' | 'scaleMax'> };
 
 export const MACHINE_PRESETS: MachinePreset[] = [

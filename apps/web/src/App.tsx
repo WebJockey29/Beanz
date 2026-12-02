@@ -4,6 +4,7 @@ import { TabBar } from './components/TabBar';
 import { DataProvider, useAccess } from './data/store';
 import { SyncProvider } from './lib/sync';
 import { ToastProvider } from './lib/toast';
+import { ScanQueueRunner } from './lib/scan-queue-runner';
 
 /*
  * Route-level code-splitting. Each screen (and what only it needs: @beanz/model, zod schemas,
@@ -112,6 +113,7 @@ export function App() {
             </Route>
           </Routes>
           <AccessCodeHost />
+          <ScanQueueRunner />
         </ToastProvider>
       </SyncProvider>
     </DataProvider>

@@ -1083,6 +1083,48 @@
   transition: width var(--dur-base) linear;
 }
 
+.scan__hint {
+  max-width: 32ch;
+  font-size: var(--text-sm);
+  color: var(--color-ink-muted);
+}
+
+.notice__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.notice__action {
+  min-height: 44px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* What the scanner read on the label, under a flagged field. */
+.field__hint-line,
+.evidence {
+  display: block;
+}
+
+.evidence {
+  color: var(--color-warn);
+  overflow-wrap: anywhere;
+}
+
+.evidence q {
+  font-style: italic;
+}
+
 .scan-review .notice {
   margin-bottom: var(--space-5);
 }
@@ -1261,6 +1303,8 @@
   background: var(--color-primary);
   color: var(--color-on-primary);
   box-shadow: var(--shadow-toast);
+  /* Keeps the toast distinct when it floats over the dark scan viewfinder. */
+  outline: 1px solid rgb(255 255 255 / 0.18);
   pointer-events: auto;
   animation: rise-small var(--dur-base) var(--ease-out);
 }
@@ -1658,4 +1702,68 @@
   flex-wrap: wrap;
   gap: var(--space-2);
   margin-top: var(--space-3);
+}
+
+/* Bean form: secondary fields behind "More details" (native <details>, keyboard and SR friendly). */
+.more {
+  margin: var(--space-2) 0 var(--space-4);
+  border-top: 1px solid var(--color-line);
+}
+
+.more__summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  min-height: 48px;
+  padding: var(--space-3) 0;
+  font-weight: 650;
+  cursor: pointer;
+  list-style: none;
+}
+
+.more__summary::-webkit-details-marker {
+  display: none;
+}
+
+.more__summary::before {
+  content: '';
+  align-self: center;
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform var(--dur-base);
+}
+
+.more[open] > .more__summary::before {
+  transform: rotate(45deg);
+}
+
+.more__hint {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--color-ink-muted);
+}
+
+.more__body {
+  padding-top: var(--space-2);
+}
+
+.scan-warnings {
+  margin: var(--space-1) 0 0;
+  padding-left: 1.1em;
+  font-weight: 500;
+}
+
+/* Offline: the live-scan target shrinks so "Take photo, scan later" stays above the fold. */
+.viewfinder--compact {
+  aspect-ratio: auto;
+  min-height: 120px;
+  padding: var(--space-4);
+}
+
+.viewfinder--compact .viewfinder__hint {
+  display: none;
 }

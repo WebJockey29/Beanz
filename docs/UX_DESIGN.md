@@ -143,7 +143,9 @@ Labels are sentence case (no all-caps eyebrows). Body line-height 1.5, headings 
 Data is real since Phase 1 round 2 (IndexedDB + sync, `apps/web/src/data/`). Review/e2e switches
 that remain: `?state=loading|empty|error` on Brew, Beans, Machines, History (override the real
 state); `?offline=1` and `?sync=pending|syncing|error` anywhere; `?stage=capture|uploading|review|error`
-on `/beans/scan` (scan is simulated until Phase 3; its confirm saves through the real path).
+on `/beans/scan` (plus `&error=<kind>` with `stage=error`: offline, too_large, unsupported, not_coffee,
+unreadable, rate_limited, upstream, not_set_up, locked, bad_photo; and `?queued=<id>` for a photo saved
+for later). Since Phase 3 a real photo goes to `/api/scan` (mock vision in dev/e2e).
 **`?seed=demo`** fills an *empty* device with the Phase 0 fixtures (Barista Express + Niche Zero,
 3 beans, 2 bags, 8 shots, fixed ids from `src/mock/data.ts`) straight into the stores, not the
 outbox, and turns network sync off for that device, so fixture ids never reach the server.
@@ -166,23 +168,54 @@ screen's offline notice takes over (5.2). Back returns a step; Skip lands on Bre
 ### 5.2 Scan → review → save (`/beans/scan`)
 
 1. **Capture.** A large viewfinder-styled button "Take a photo of the label" opens
-   `<input type="file" accept="image/*" capture="environment">` (the OS camera; no permission
-   prompt from us, and it falls back to the file picker where capture is unsupported or denied).
-   "Choose from photos" (no `capture`) and "Enter details by hand" sit below.
-2. **Uploading.** The photo is downscaled client-side (`lib/image.ts`: 1600 px long edge, JPEG
-   0.85). Thumbnail, status text ("Uploading photo" → "Reading the label"), a determinate
-   `role="progressbar"`, and Cancel.
-3. **Review ("Check the details").** A summary notice ("3 fields need a quick check"), then the
-   editable bean form prefilled from `ScanResponse.profile`. Fields with confidence < 0.7 get an
-   amber border and a "Check this" flag that disappears once edited. Sticky **Save bean**, plus
-   **Retake photo**. Save → Brew, toast "<name> saved. Here's your starting grind."
+   `<input type="file" accept="image/*" capture="environment">` (the OS camera; works on iOS and
+   Android, including Home Screen apps, with no permission prompt from us). "Choose from photos"
+   (no `capture`) and "Enter details by hand" sit below. No live `getUserMedia` viewfinder yet
+   (optional; the OS camera is more robust on iOS PWAs). On open, `GET /api/health` → `scanReady`;
+   when false (no vision key on the server) the camera buttons are disabled, a note says "Scanning
+   isn't set up yet" and **Enter details by hand** becomes the primary button (`?scanReady=0` forces it).
+2. **Prepare** (`lib/image.ts`, `prepareScanImage`). Decode with `createImageBitmap(…, {imageOrientation:
+   'from-image'})` (EXIF orientation applied), falling back to `<img>` (Safari decodes HEIC there);
+   downscale to 1600 px long edge; JPEG 0.85, then 0.72, then 1280 px until < 1.5 MB. The canvas
+   re-encode strips EXIF/GPS. Only JPEG/PNG/WebP ≤ 3.75 MiB (`SCAN_VISION_MAX_BYTES`) leaves the
+   phone: an undecodable HEIC shows the 415 view without uploading; any other undecodable file is
+   sent as-is and the server decides.
+3. **Uploading.** Through the typed client (`api.scan`, bearer token) with an XHR-backed `fetch`
+   (`data/scan-upload.ts`) for real upload progress and Cancel (AbortSignal). Bar: 0–40 % is the
+   upload, then "Reading the label" creeps toward 94 % until the answer. Status text is `aria-live`.
+4. **Review ("Check the details").** Summary notice ("2 fields need a quick check"), then the
+   editable bean form prefilled from `ScanResponse.profile`. Flags come from the server's
+   `checkThis` (fields with a value and confidence < `CHECK_THRESHOLD` 0.6, `@beanz/model`); without
+   it the client applies the same rule. A flagged field gets an amber border, a "Check this" pill
+   (gone once edited) and, when the server sent `evidence`, a hint *Read on the label: "…"*. The
+   form shows the main fields (name, roaster, roast level, roast date, origin, process); region,
+   altitude, variety, producer and tasting notes sit behind **More details** (native `<details>`, open when
+   it already holds values, with "N to check" when flagged). Sticky **Save bean**, plus **Retake
+   photo**. The other scan extras (species, roast degree, intended use, net weight, best-before,
+   blend, altitude range, roast-level basis, isDecaf with null → false) are saved as read; editing
+   altitude or roast level drops the range/basis that no longer match. Save → Brew, toast "<name> saved. Here's your starting grind."
+5. **Offline: save and scan later** (`data/scan-queue.ts`, own IndexedDB db `beanz-scan-queue`).
+   Offline, the capture screen offers **Take photo, scan later**; an upload that fails for lack of
+   connection offers **Save photo, scan later**. The compressed JPEG is queued; `ScanQueueRunner`
+   (app shell) scans pending photos when the device is back online and shows a toast "Your saved
+   bag photo has been read." with **Check details** → `?queued=<id>` review. The entry is removed on
+   save or retake.
 
-| State | Behaviour |
-|---|---|
-| Offline | Warn notice "Scanning needs a connection…"; camera buttons disabled; manual entry enabled |
-| Error (`502`/unreadable) | "Couldn't read this label" + cause + **Retake photo** / Enter by hand |
-| Too large / wrong type (`413`/`415`) | Phase 3: same error view with the specific cause |
-| Empty fields | Every field may be null; name is the only required one |
+| Error (`lib/scan-result.ts`) | Title | Main action |
+|---|---|---|
+| network (status 0) | "You're offline" | Save photo, scan later · Try again |
+| timeout, 500, 502, bad response | "The label reader didn't answer" | Try again · Retake |
+| 400 | "Couldn't send this photo" | Retake |
+| 401/403 | "Enter your access code to scan" | Enter access code (sheet) |
+| 413 (also client-side > 8 MiB) | "This photo is too big to send" | Retake |
+| 415 | "Beanz can't open this photo" (HEIC hint) | Retake |
+| 422 `not_a_coffee_bag` | "That doesn't look like a coffee bag" | Retake |
+| 422 unreadable code, or a 200 with nothing usable | "Couldn't read this label" | Retake |
+| 429 `scan_limit_reached` | "You've used today's scans" | Enter details by hand |
+| 501/503 `scan_not_configured` | "Scanning isn't set up yet" (neutral, not red) | Enter details by hand |
+
+Every error view also offers "Enter details by hand". Empty fields: every field may be null;
+name is the only required one.
 
 ### 5.3 Recommendation (Brew `/`)
 
@@ -338,8 +371,10 @@ Open (Phase 1+): see §10.
 - Phase 1 done (round 2): IndexedDB + sync engine, first-run redirect, machine CRUD, real
   predictions, History from real shots. Left: bean edit/rename, finish a bag, edit a shot,
   per-record flags (today a single notice), cross-tab snapshot refresh (BroadcastChannel).
-- Phase 3: wire `api.scan` with the downscaled blob and real upload progress (XHR/fetch streams);
-  map 413/415/502 to the scan error view; optional live `getUserMedia` viewfinder.
+- Phase 3 round 1 done: real upload with progress/cancel, error mapping, offline save-and-scan-later,
+  evidence hints, "More details", scanReady check. Left: optional live `getUserMedia` viewfinder;
+  editable inputs for the other extras (species, decaf, roast degree, …) and their checkThis flags;
+  (`warnings` now show in the review summary.)
 - Bean detail / bag management screen (open, finish a bag) and shot edit/delete.
 - Labelled (non-numeric) grind scales (`scaleLabels`) in GrindScale and the stepper.
 - Settings: theme override, units. Largest text size and VoiceOver/TalkBack passes on devices.
