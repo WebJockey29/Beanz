@@ -1,5 +1,6 @@
 import { ApiError, ENTITY_NAMES, SYNC_MAX_PUSH, type ApiClient, type EntityName, type SyncRequest } from '@beanz/shared';
-import { ENTITY_STORES, getMeta, outboxKey, type AnyRecord, type Db, type FlaggedRejection, type OutboxEntry } from './db';
+import type { IDBPTransaction } from 'idb';
+import { ENTITY_STORES, getMeta, outboxKey, type AnyRecord, type BeanzDB, type Db, type FlaggedRejection, type OutboxEntry } from './db';
 
 /**
  * The client half of the offline sync protocol: docs/CONTRACTS.md §4 "How a client syncs",
@@ -52,6 +53,30 @@ function toErrorInfo(e: unknown): SyncErrorInfo {
     return { status: e.status, code: e.code, message: e.message, retryable };
   }
   return { status: 0, code: 'network_error', message: e instanceof Error ? e.message : String(e), retryable: true };
+}
+
+type SyncTx = IDBPTransaction<BeanzDB, ('machines' | 'beans' | 'bags' | 'shots' | 'outbox' | 'meta')[], 'readwrite'>;
+
+/**
+ * Move everything local that points at machine `from` to machine `to`: the active machine, the
+ * current-bag entry (unless `to` already has one) and the machineId of local bags and shots.
+ * Records still queued keep their outbox entry, so they push with the new id (the server would
+ * re-point them anyway; this keeps the UI consistent until the next pull).
+ */
+export async function repointMachine(tx: SyncTx, from: string, to: string): Promise<void> {
+  const meta = tx.objectStore('meta');
+  if ((await meta.get('activeMachineId')) === from) await meta.put(to, 'activeMachineId');
+  const current = ((await meta.get('currentBags')) as Record<string, string> | undefined) ?? {};
+  if (from in current) {
+    const next = { ...current };
+    if (!(to in next)) next[to] = next[from]!;
+    delete next[from];
+    await meta.put(next, 'currentBags');
+  }
+  for (const store of ['bags', 'shots'] as const) {
+    const os = tx.objectStore(store);
+    for (const rec of await os.getAll()) if (rec.machineId === from) await os.put({ ...rec, machineId: to } as never);
+  }
 }
 
 export class SyncEngine {
@@ -163,13 +188,25 @@ export class SyncEngine {
       for (const r of res.rejected) {
         const key = outboxKey(r.entity as EntityName, r.id);
         if (r.retryable) stuck.add(key);
-        else {
+        else if (r.code === 'deleted') {
+          // CONTRACTS §4: deletes win. Drop the entry (any version: a later local edit would be
+          // rejected the same way) and let the server tombstone in `changes` land. Nothing to flag.
+          await outbox.delete(key);
+          stuck.delete(key);
+        } else {
           await settle(key);
           stuck.delete(key);
           flaggedNow.push({ ...r, at: new Date().toISOString() });
         }
       }
       let roundPulled = 0;
+      // Duplicate preset machines merged by the server (CONTRACTS §4 "Duplicate machines"):
+      // re-point local state to the surviving machine before the tombstone lands.
+      for (const m of res.changes.machines)
+        if (m.mergedIntoId && m.mergedIntoId !== m.id) {
+          await repointMachine(tx, m.id, m.mergedIntoId);
+          await outbox.delete(outboxKey('machines', m.id)); // a merge is final, like any delete
+        }
       for (const entity of ENTITY_NAMES)
         for (const rec of res.changes[entity]) {
           roundPulled++;
@@ -235,10 +272,16 @@ export class SyncEngine {
  * When to sync (CONTRACTS §4): on start, on `online`, ~1 s after local writes, periodically
  * while open, with exponential backoff after a retryable failure.
  */
-export type SchedulerState = { running: boolean; lastError: SyncErrorInfo | null; lastSyncedAt: string | null };
+export type SchedulerState = {
+  running: boolean;
+  lastError: SyncErrorInfo | null;
+  lastSyncedAt: string | null;
+  /** The server answered 401: syncing is paused (outbox kept) until a new access code is saved. */
+  authRequired: boolean;
+};
 
 export class SyncScheduler {
-  state: SchedulerState = { running: false, lastError: null, lastSyncedAt: null };
+  state: SchedulerState = { running: false, lastError: null, lastSyncedAt: null, authRequired: false };
   private listeners = new Set<(s: SchedulerState) => void>();
   private debounce: ReturnType<typeof setTimeout> | null = null;
   private retry: ReturnType<typeof setTimeout> | null = null;
@@ -291,8 +334,14 @@ export class SyncScheduler {
     this.debounce = setTimeout(() => void this.now(), this.opts.debounceMs ?? 1000);
   }
 
+  /** After a new access code is saved: lift the 401 pause and sync at once. */
+  resume(): Promise<SyncRunResult | null> {
+    if (this.state.authRequired) this.set({ authRequired: false, lastError: null });
+    return this.now();
+  }
+
   async now(): Promise<SyncRunResult | null> {
-    if (this.stopped || !this.opts.enabled()) return null;
+    if (this.stopped || !this.opts.enabled() || this.state.authRequired) return null;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return null;
     if (this.retry) {
       clearTimeout(this.retry);
@@ -303,6 +352,9 @@ export class SyncScheduler {
     if (result.ok) {
       this.backoffMs = 0;
       this.set({ running: false, lastError: null, lastSyncedAt: new Date().toISOString() });
+    } else if (result.error.status === 401) {
+      // Not a network problem: no backoff retries. Keep the outbox and wait for a code.
+      this.set({ running: false, lastError: result.error, authRequired: true });
     } else {
       this.set({ running: false, lastError: result.error });
       if (result.error.retryable && !this.stopped) {

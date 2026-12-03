@@ -1,4 +1,16 @@
-import type { Bag, Bean, Machine, Process, RoastLevel, BeanSource, Shot } from '@beanz/shared';
+import type {
+  Bag,
+  Bean,
+  BeanSource,
+  IntendedUse,
+  Machine,
+  Process,
+  RoastDegreeScale,
+  RoastLevel,
+  RoastLevelBasis,
+  Shot,
+  Species,
+} from '@beanz/shared';
 import type { bags, beans, machines, shots } from './schema';
 
 type MachineRow = typeof machines.$inferSelect;
@@ -32,6 +44,8 @@ export const machineDto = (r: MachineRow): Machine => ({
   targetTimeMin: r.targetTimeMin,
   targetTimeMax: r.targetTimeMax,
   learnedParams: r.learnedParams ?? null,
+  presetId: r.presetId ?? null,
+  mergedIntoId: r.mergedIntoId ?? null,
 });
 
 export const beanDto = (r: BeanRow): Bean => ({
@@ -50,6 +64,17 @@ export const beanDto = (r: BeanRow): Bean => ({
   scanImageRef: r.scanImageRef,
   extractionConfidence: r.extractionConfidence ?? null,
   isDecaf: r.isDecaf,
+  producer: r.producer,
+  altitudeRangeM: r.altitudeRangeM ?? null,
+  species: r.species as Species | null,
+  robustaPct: r.robustaPct,
+  roastDegree: r.roastDegree,
+  roastDegreeScale: r.roastDegreeScale as RoastDegreeScale | null,
+  roastLevelBasis: r.roastLevelBasis as RoastLevelBasis | null,
+  bestBeforeDate: r.bestBeforeDate,
+  isBlend: r.isBlend,
+  intendedUse: r.intendedUse as IntendedUse | null,
+  netWeightG: r.netWeightG,
 });
 
 export const bagDto = (r: BagRow): Bag => ({

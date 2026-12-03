@@ -7,7 +7,8 @@ import { useOptionalData } from '../data/store';
  * (src/data). `?offline=1` and `?sync=pending|syncing|error` still force a state for
  * design review and e2e.
  */
-export type SyncPhase = 'synced' | 'pending' | 'syncing' | 'offline' | 'error';
+/** `locked`: the server needs an access code (401); changes stay on the phone meanwhile. */
+export type SyncPhase = 'synced' | 'pending' | 'syncing' | 'offline' | 'error' | 'locked';
 
 type SyncState = { phase: SyncPhase; pending: number; online: boolean; lastSyncedAt: string | null; flagged: number };
 
@@ -36,11 +37,13 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   const running = ctx?.sync.running ?? false;
   const lastError = ctx?.sync.lastError ?? null;
   const lastSyncedAt = ctx?.sync.lastSyncedAt ?? null;
+  const locked = ctx?.sync.authRequired ?? false;
 
   const value = useMemo<SyncState>(() => {
     const isOnline = online && !forcedOffline;
     const base = { pending, online: isOnline, lastSyncedAt, flagged };
     if (!isOnline) return { ...base, phase: 'offline' };
+    if (locked || forced === 'locked') return { ...base, phase: 'locked' };
     if (forced === 'pending') return { ...base, phase: 'pending', pending: pending || 2 };
     if (forced === 'syncing') return { ...base, phase: 'syncing', pending: pending || 2 };
     if (forced === 'error') return { ...base, phase: 'error', pending: pending || 2 };
@@ -49,7 +52,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     if (running && pending > 0) return { ...base, phase: 'syncing' };
     if (pending > 0) return { ...base, phase: 'pending' };
     return { ...base, phase: 'synced' };
-  }, [online, forcedOffline, forced, pending, flagged, running, lastError, lastSyncedAt]);
+  }, [online, forcedOffline, forced, pending, flagged, running, lastError, lastSyncedAt, locked]);
 
   return <SyncContext.Provider value={value}>{children}</SyncContext.Provider>;
 }

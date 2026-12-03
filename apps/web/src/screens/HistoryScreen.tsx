@@ -1,19 +1,27 @@
 import { useState } from 'react';
 import { normalisedShotTime } from '@beanz/model';
 import { useNavigate, Link } from 'react-router';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import { Icon } from '../components/Icon';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { Segmented } from '../components/Segmented';
 import { EmptyState, ErrorState, Skeleton } from '../components/States';
 import { TrendChart } from '../components/TrendChart';
 import { useViewState } from '../lib/demo';
 import { formatDay, formatSetting, TAG_LABEL } from '../lib/format';
-import { useBrewContext } from '../data/store';
+import { RecordProblem } from '../components/RecordProblem';
+import { outboxKey } from '../data/db';
+import { useActions, useBrewContext, useRecordProblems } from '../data/store';
+import { useToast } from '../lib/toast';
 
 export function HistoryScreen() {
   const forced = useViewState();
   const navigate = useNavigate();
   const { data, machine: active } = useBrewContext();
+  const actions = useActions();
+  const toast = useToast();
   const { machines, bags, shots } = data;
+  const problems = useRecordProblems();
   const [picked, setMachineId] = useState<string | null>(null);
   const machineId = picked && machines.some((m) => m.id === picked) ? picked : (active?.id ?? '');
   const machine = machines.find((m) => m.id === machineId);
@@ -88,6 +96,7 @@ export function HistoryScreen() {
                       {bag.finishedAt ? ', finished' : ''}
                     </span>
                   </h2>
+                  {problems.get(outboxKey('bags', bag.id)) && <RecordProblem problem={problems.get(outboxKey('bags', bag.id))!} />}
                   <ol className="shot-list">
                     {list.map((s) => (
                       <li key={s.id} className="shot-row" data-testid={`shot-row-${s.id}`}>
@@ -108,6 +117,24 @@ export function HistoryScreen() {
                             ))}
                           </span>
                         </span>
+                        <ConfirmDialog
+                          testid="shot-delete-dialog"
+                          title="Delete this shot?"
+                          body={`${formatSetting(s.grindSetting, machine.step)} on ${formatDay(s.pulledAt)}. Beanz stops learning from it and updates your next recommendation. You can't undo this.`}
+                          confirmLabel="Delete shot"
+                          onConfirm={() => void actions.removeShot(s.id).then(() => toast.show({ message: 'Shot deleted' }))}
+                          trigger={
+                            <button
+                              type="button"
+                              className="icon-button shot-row__delete"
+                              data-testid={`shot-delete-${s.id}`}
+                              aria-label={`Delete shot at grind ${formatSetting(s.grindSetting, machine.step)}, ${formatDay(s.pulledAt)}`}
+                            >
+                              <Icon name="trash" size={20} />
+                            </button>
+                          }
+                        />
+                        {problems.get(outboxKey('shots', s.id)) && <RecordProblem problem={problems.get(outboxKey('shots', s.id))!} compact />}
                       </li>
                     ))}
                   </ol>

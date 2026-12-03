@@ -1,6 +1,9 @@
 import type { ScanResponse } from '@beanz/shared';
 
-/** Fixture returned by POST /api/scan when VISION_MODE=mock. Deterministic on purpose. */
+/**
+ * Fixture returned by POST /api/scan when VISION_MODE=mock. Deterministic on purpose. Same shape as
+ * a real (claude) scan: every extraction v1 field, `evidence` and `checkThis`.
+ */
 export const MOCK_SCAN: ScanResponse = {
   mode: 'mock',
   profile: {
@@ -14,6 +17,18 @@ export const MOCK_SCAN: ScanResponse = {
     roastLevel: 'light',
     roastDate: '2026-11-20',
     tastingNotes: ['jasmine', 'bergamot', 'peach'],
+    producer: 'Konga Washing Station',
+    altitudeRangeM: [1800, 2100],
+    species: 'arabica',
+    robustaPct: null,
+    roastDegree: null,
+    roastDegreeScale: null,
+    roastLevelBasis: 'stated',
+    bestBeforeDate: null,
+    isBlend: false,
+    intendedUse: 'espresso',
+    netWeightG: 250,
+    isDecaf: null,
   },
   confidence: {
     roaster: 0.97,
@@ -26,6 +41,36 @@ export const MOCK_SCAN: ScanResponse = {
     roastLevel: 0.55,
     roastDate: 0.81,
     tastingNotes: 0.85,
+    producer: 0.9,
+    altitudeRangeM: 0.72,
+    species: 0.6,
+    robustaPct: 0,
+    roastDegree: 0,
+    roastDegreeScale: 0,
+    roastLevelBasis: 0.55,
+    bestBeforeDate: 0,
+    isBlend: 0.8,
+    intendedUse: 0.85,
+    netWeightG: 0.95,
+    isDecaf: 0,
   },
+  evidence: {
+    roaster: 'MOCK ROASTERS',
+    name: 'Konga',
+    origin: 'ETHIOPIA',
+    region: 'Region: Yirgacheffe',
+    altitudeM: '1800–2100 masl',
+    variety: 'Variety: Heirloom',
+    process: 'Washed',
+    roastLevel: 'Light roast',
+    roastDate: 'Roasted 20.11.26',
+    tastingNotes: 'Jasmine · Bergamot · Peach',
+    producer: 'Konga Washing Station',
+    altitudeRangeM: '1800–2100 masl',
+    species: '100% Arabica',
+    intendedUse: 'Espresso',
+    netWeightG: '250g',
+  },
+  checkThis: ['roastLevel'],
   warnings: ['Mock extraction: VISION_MODE=mock, the image was not analysed.'],
 };

@@ -9,6 +9,7 @@ import {
   jsonb,
   pgSequence,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uuid,
@@ -51,6 +52,14 @@ export const machines = pgTable(
     targetTimeMin: doublePrecision('target_time_min').notNull().default(25),
     targetTimeMax: doublePrecision('target_time_max').notNull().default(30),
     learnedParams: jsonb('learned_params').$type<Record<string, unknown>>(),
+    /** Built-in preset this machine was created from (`MACHINE_PRESETS[].id`), if any. */
+    presetId: text('preset_id'),
+    /**
+     * Set on a tombstone that was merged into another machine of the same user (duplicate
+     * onboarding on a device that had never synced, see CONTRACTS.md §4 "Duplicate machines").
+     * Bags/shots later pushed with this id are re-pointed to the target.
+     */
+    mergedIntoId: uuid('merged_into_id'),
   },
   (t) => [index('machines_user_seq_idx').on(t.userId, t.seq)],
 );
@@ -73,6 +82,18 @@ export const beans = pgTable(
     scanImageRef: text('scan_image_ref'),
     extractionConfidence: jsonb('extraction_confidence').$type<FieldConfidence>(),
     isDecaf: boolean('is_decaf').notNull().default(false),
+    // Extraction v1 fields (0005): all nullable.
+    producer: text('producer'),
+    altitudeRangeM: jsonb('altitude_range_m').$type<[number, number]>(),
+    species: text('species'),
+    robustaPct: integer('robusta_pct'),
+    roastDegree: doublePrecision('roast_degree'),
+    roastDegreeScale: text('roast_degree_scale'),
+    roastLevelBasis: text('roast_level_basis'),
+    bestBeforeDate: date('best_before_date', { mode: 'string' }),
+    isBlend: boolean('is_blend'),
+    intendedUse: text('intended_use'),
+    netWeightG: integer('net_weight_g'),
   },
   (t) => [index('beans_user_seq_idx').on(t.userId, t.seq), index('beans_user_created_idx').on(t.userId, t.createdAt)],
 );
@@ -128,4 +149,18 @@ export const shots = pgTable(
 );
 
 export const tables = { machines, beans, bags, shots } as const;
+
+/**
+ * Real (VISION_MODE=claude) scans per user per UTC day: the cost guard behind SCAN_DAILY_LIMIT.
+ * Not synced and not exposed in JSON; old rows are harmless (one tiny row per user per day).
+ */
+export const scanUsage = pgTable(
+  'scan_usage',
+  {
+    userId: uuid('user_id').notNull(),
+    day: date('day', { mode: 'string' }).notNull(),
+    count: integer('count').notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.day] })],
+);
 export { nextSeq };

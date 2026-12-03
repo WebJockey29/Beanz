@@ -19,7 +19,21 @@ const PAGES: { name: string; path: string; prepare?: (p: import('@playwright/tes
   { name: 'Scan review', path: '/beans/scan?stage=review' },
   { name: 'Scan error', path: '/beans/scan?stage=error' },
   { name: 'Scan offline', path: '/beans/scan?offline=1' },
+  // Phase 3 scan states (UX_DESIGN §5.2): not set up, and each designed error view.
+  { name: 'Scan not set up', path: '/beans/scan?scanReady=0' },
+  { name: 'Scan review, More details open', path: '/beans/scan?stage=review', prepare: async (p) => {
+    const more = p.getByTestId('bean-more');
+    if ((await more.getAttribute('open')) === null) await p.getByTestId('bean-more-toggle').click();
+  } },
+  ...(['offline', 'too_large', 'unsupported', 'not_coffee', 'unreadable', 'rate_limited', 'upstream', 'not_set_up', 'locked', 'bad_photo'] as const).map((kind) => ({
+    name: `Scan error: ${kind}`,
+    path: `/beans/scan?stage=error&error=${kind}`,
+  })),
   { name: 'New bean', path: '/beans/new' },
+  // Phase 5: edit a bean (§5.5b). Dialogs, the next-bag card, record problems, the sync-problems sheet and
+  // the install hint need real state: they are axe-checked inside e2e/web/polish-phase5.spec.ts.
+  { name: 'Edit bean', path: '/beans/b0000000-0000-4000-8000-000000000001', prepare: async (p) => expect(p.getByTestId('bean-form')).toBeVisible() },
+  { name: 'Edit bean, unknown id', path: '/beans/00000000-0000-4000-8000-00000000dead', prepare: async (p) => expect(p.getByTestId('bean-edit-missing')).toBeVisible() },
   { name: 'Machines', path: '/machines' },
   { name: 'New machine', path: '/machines/new' },
   { name: 'Edit machine', path: `/machines/${EXPRESS}` },

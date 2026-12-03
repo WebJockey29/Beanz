@@ -59,11 +59,15 @@ describe('POST /api/scan (mock mode)', () => {
   });
 });
 
-describe('POST /api/scan (claude mode, not yet implemented)', () => {
-  const t = useTestApp({ visionMode: 'claude' });
-  it('returns 501 instead of faking a result', async () => {
+describe('POST /api/scan (claude mode, no API key)', () => {
+  const t = useTestApp({ visionMode: 'claude', anthropicApiKey: undefined });
+  it('answers 503 scan_not_configured instead of faking a result', async () => {
     const res = await t.app.request('/api/scan', upload(JPEG, 'image/jpeg'));
-    expect(res.status).toBe(501);
-    expect((await errorOf(res)).code).toBe('not_implemented');
+    expect(res.status).toBe(503);
+    expect((await errorOf(res)).code).toBe('scan_not_configured');
+  });
+  it('health reports scanReady=false', async () => {
+    const res = await t.app.request('/api/health');
+    expect(await res.json()).toMatchObject({ visionMode: 'claude', scanReady: false });
   });
 });

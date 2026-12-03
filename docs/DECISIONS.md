@@ -2,6 +2,15 @@
 
 Newest first. Each entry records the decision, the reasoning, and who decided.
 
+## 2026-12-02: Scanning model (owner)
+
+Use **Claude Opus 5.5** for label reading for now (the current default `VISION_MODEL`), to judge scan accuracy. Switch to **Haiku 5.5** later for about 10× lower cost, once a few real scans show whether it reads labels well enough. That's a one-setting change (`VISION_MODEL`), with no code changes.
+
+## 2026-12-02: main branch, and Phase 3 before accounts exist (owner)
+
+- `main` was created from the existing default branch. Phase 1–2 work goes in through PR WebJockey29/Beanz#2. The owner will set `main` as the default branch.
+- The owner will create the hosting accounts later. Phase 3 (real bag scanning) starts now. Without an Anthropic API key in this session, live calls can't be verified. Code is tested with a mocked SDK and fixtures, and gets checked live after the owner adds `ANTHROPIC_API_KEY`.
+
 ## 2026-12-02: Phase order (owner)
 
 Phase 2 (go live) comes before phase 3 (real bag scanning), so the owner can use the app on their phone at the machine. Legacy import stays deprioritised because the owner has no history.

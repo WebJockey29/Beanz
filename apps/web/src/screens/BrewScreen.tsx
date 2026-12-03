@@ -4,7 +4,9 @@ import type { Bag } from '@beanz/shared';
 import { RecommendationCard } from '../components/RecommendationCard';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { ShotLogForm } from '../components/ShotLogForm';
-import { EmptyState, ErrorState, Notice, Skeleton } from '../components/States';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import { InstallHint } from '../components/InstallHint';
+import { EmptyState, ErrorState, Skeleton } from '../components/States';
 import { Icon } from '../components/Icon';
 import { recommend } from '../data/brew';
 import { useActions, useBrewContext } from '../data/store';
@@ -19,7 +21,7 @@ export function BrewScreen() {
   const navigate = useNavigate();
   const { online } = useSync();
   const actions = useActions();
-  const { data, machine, bag, bean } = useBrewContext();
+  const { data, machine, bag, bean, finishedBag, finishedBean } = useBrewContext();
 
   // Recomputed from the local store on every change, so a logged shot updates it at once (offline too).
   const prediction = useMemo(() => (machine ? recommend(machine, data, bag, bean) : null), [machine, data, bag, bean]);
@@ -37,16 +39,6 @@ export function BrewScreen() {
   return (
     <>
       <ScreenHeader title="Brew" />
-      {data.meta.flagged.length > 0 && (
-        <Notice tone="danger" icon="alert" testid="sync-flagged">
-          <p>
-            {data.meta.flagged.length} change{data.meta.flagged.length === 1 ? '' : 's'} couldn't be saved to your account: {data.meta.flagged[0]!.message}
-          </p>
-          <button type="button" className="link-button" data-testid="sync-flagged-dismiss" onClick={() => void actions.dismissFlagged()}>
-            Dismiss
-          </button>
-        </Notice>
-      )}
       {view === 'loading' && (
         <>
           {waitingForSync && (
@@ -71,7 +63,39 @@ export function BrewScreen() {
           </Link>
         </EmptyState>
       )}
-      {view === 'ready' && machine && prediction && (
+      {view === 'ready' && machine && finishedBag && (
+        <section className="next-bag" aria-labelledby="next-bag-title" data-testid="brew-next-bag">
+          <span className="next-bag__icon" aria-hidden="true">
+            <Icon name="check" size={24} />
+          </span>
+          <h2 id="next-bag-title" className="next-bag__title">
+            {finishedBean ? `${finishedBean.name} is finished` : 'Bag finished'}
+          </h2>
+          <p className="next-bag__body">
+            Its shots stay in History and keep teaching Beanz about your {machine.name}. Which beans are next?
+          </p>
+          <div className="next-bag__actions">
+            <Link to="/beans/scan" className="button button--primary button--block button--lg" data-testid="brew-next-scan">
+              <Icon name="camera" />
+              Scan the next bag
+            </Link>
+            <Link to="/beans" className="button button--secondary button--block" data-testid="brew-next-pick">
+              Pick from my beans
+            </Link>
+            {finishedBean && (
+              <button
+                type="button"
+                className="button button--quiet button--block"
+                data-testid="brew-next-same"
+                onClick={() => void actions.brewBean(finishedBean.id).then(() => toast.show({ message: `New bag of ${finishedBean.name} opened` }))}
+              >
+                Another bag of the same
+              </button>
+            )}
+          </div>
+        </section>
+      )}
+      {view === 'ready' && machine && prediction && !finishedBag && (
         <>
           {bean ? (
             <Link to="/beans" className="context-bar" data-testid="brew-change-bean">
@@ -125,8 +149,35 @@ export function BrewScreen() {
               });
             }}
           />
+          {bag && bean && (
+            <div className="finish-bag">
+              <ConfirmDialog
+                testid="brew-finish-dialog"
+                tone="primary"
+                title={`Finished ${bean.name}?`}
+                body="Beanz marks this bag as finished and asks which beans are next. Its shots stay in History and keep teaching the model."
+                confirmLabel="Mark bag finished"
+                onConfirm={() => {
+                  const id = bag.id;
+                  void actions.finishBag(id).then(() =>
+                    toast.show({
+                      message: `${bean.name} marked finished`,
+                      actionLabel: 'Undo',
+                      onAction: () => void actions.reopenBag(id),
+                    }),
+                  );
+                }}
+                trigger={
+                  <button type="button" className="link-button" data-testid="brew-finish-bag">
+                    Bag empty? Mark it finished
+                  </button>
+                }
+              />
+            </div>
+          )}
         </>
       )}
+      {view === 'ready' && machine && <InstallHint />}
     </>
   );
 }

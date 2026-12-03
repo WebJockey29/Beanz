@@ -18,8 +18,8 @@ export interface MachinePreset {
   brandAliases: readonly string[];
   /** Manufacturer model codes covered by this preset. */
   modelCodes: readonly string[];
-  /** Every Machine field except `learnedParams` (always null for a new machine). */
-  machine: Readonly<Omit<MachineFields, 'learnedParams'>>;
+  /** Every Machine field except `learnedParams` (always null for a new machine) and `presetId` (= `id`). */
+  machine: Readonly<Omit<MachineFields, 'learnedParams' | 'presetId'>>;
   /** Short facts the UI can show next to the preset ("why these numbers"). */
   notes: readonly string[];
 }
@@ -75,6 +75,7 @@ export function machineFromPreset(
     secondaryAdjustment: secondaryAdjustment ? { ...secondaryAdjustment } : null,
     scaleLabels: rest.scaleLabels ? [...rest.scaleLabels] : null,
     learnedParams: null,
+    presetId: preset.id,
     ...overrides,
   } as MachineCreate & MachineFields;
 }

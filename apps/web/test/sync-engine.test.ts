@@ -189,7 +189,34 @@ describe('SyncEngine (CONTRACTS §4) against the real API', () => {
     await eb.run();
     expect((await b.get('shots', ids[0]!))?.deletedAt).toBeTruthy();
     expect(await b.count('outbox')).toBe(0);
-    expect((await getMeta(b, 'flagged')).map((f) => f.code)).toEqual(['deleted']);
+    // `deleted` is not an error for the person: dropped and tombstone applied, nothing flagged.
+    expect(await getMeta(b, 'flagged')).toEqual([]);
+  });
+
+  it('a `deleted` rejection is dropped even if B edited again while the push was in flight', async () => {
+    const a = await freshDb();
+    const b = await freshDb();
+    const { ids } = await tree(a, 1);
+    const ea = new SyncEngine(a, client().api);
+    await ea.run();
+    await new SyncEngine(b, client().api).run();
+    await deleteRecord(a, 'shots', ids[0]!);
+    await ea.run();
+    const shot = (await b.get('shots', ids[0]!))!;
+    await writeRecord(b, 'shots', { ...shot, notes: 'stale edit' });
+    let edited = false;
+    const eb = new SyncEngine(b, client({
+      after: async () => {
+        if (edited) return;
+        edited = true;
+        await writeRecord(b, 'shots', { ...shot, notes: 'edited again mid-flight' });
+      },
+    }).api);
+    const r = await eb.run();
+    expect(r.ok).toBe(true);
+    expect((await b.get('shots', ids[0]!))?.deletedAt).toBeTruthy();
+    expect(await b.count('outbox')).toBe(0);
+    expect(await getMeta(b, 'flagged')).toEqual([]);
   });
 
   it('network failure keeps everything queued and reports a retryable error', async () => {

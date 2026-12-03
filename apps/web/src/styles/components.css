@@ -1083,6 +1083,48 @@
   transition: width var(--dur-base) linear;
 }
 
+.scan__hint {
+  max-width: 32ch;
+  font-size: var(--text-sm);
+  color: var(--color-ink-muted);
+}
+
+.notice__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.notice__action {
+  min-height: 44px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* What the scanner read on the label, under a flagged field. */
+.field__hint-line,
+.evidence {
+  display: block;
+}
+
+.evidence {
+  color: var(--color-warn);
+  overflow-wrap: anywhere;
+}
+
+.evidence q {
+  font-style: italic;
+}
+
 .scan-review .notice {
   margin-bottom: var(--space-5);
 }
@@ -1261,6 +1303,8 @@
   background: var(--color-primary);
   color: var(--color-on-primary);
   box-shadow: var(--shadow-toast);
+  /* Keeps the toast distinct when it floats over the dark scan viewfinder. */
+  outline: 1px solid rgb(255 255 255 / 0.18);
   pointer-events: auto;
   animation: rise-small var(--dur-base) var(--ease-out);
 }
@@ -1405,9 +1449,17 @@
 }
 
 .shot-row__main {
+  flex: 1;
   display: grid;
   gap: var(--space-1);
   min-width: 0;
+}
+
+/* Quiet trailing delete: full 44px target, pulled up so the row height doesn't change. */
+.shot-row__delete {
+  flex: none;
+  margin: calc(var(--space-2) * -1) calc(var(--space-2) * -1) calc(var(--space-2) * -1) 0;
+  color: var(--color-ink-muted);
 }
 
 .shot-row__line {
@@ -1568,4 +1620,320 @@
   margin-bottom: var(--space-4);
   font-size: var(--text-sm);
   color: var(--color-ink-muted);
+}
+
+/* ───────────── Access code sheet & device settings ───────────── */
+
+.sync-badge--action {
+  position: relative;
+  border: 0;
+  cursor: pointer;
+}
+
+/* 32 px pill, 44 px hit area. */
+.sync-badge--action::after {
+  content: '';
+  position: absolute;
+  inset: -6px -2px;
+}
+
+.access-sheet {
+  max-height: calc(100dvh - var(--space-6));
+  overflow-y: auto;
+}
+
+.access-sheet__mark {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  margin-bottom: var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-ink);
+}
+
+.access-sheet__form {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-5);
+}
+
+.access-sheet__control input {
+  padding-right: 72px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+.access-sheet__toggle {
+  position: absolute;
+  right: 4px;
+  min-width: 60px;
+  min-height: 40px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-ink-muted);
+  font-size: var(--text-sm);
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.access-sheet__actions {
+  margin-top: var(--space-2);
+}
+
+.access-sheet__foot {
+  margin-top: var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--color-ink-muted);
+  text-align: center;
+}
+
+.device-settings__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 64px;
+}
+
+.device-settings__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+/* Bean form: secondary fields behind "More details" (native <details>, keyboard and SR friendly). */
+.more {
+  margin: var(--space-2) 0 var(--space-4);
+  border-top: 1px solid var(--color-line);
+}
+
+.more__summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  min-height: 48px;
+  padding: var(--space-3) 0;
+  font-weight: 650;
+  cursor: pointer;
+  list-style: none;
+}
+
+.more__summary::-webkit-details-marker {
+  display: none;
+}
+
+.more__summary::before {
+  content: '';
+  align-self: center;
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform var(--dur-base);
+}
+
+.more[open] > .more__summary::before {
+  transform: rotate(45deg);
+}
+
+.more__hint {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--color-ink-muted);
+}
+
+.more__body {
+  padding-top: var(--space-2);
+}
+
+.scan-warnings {
+  margin: var(--space-1) 0 0;
+  padding-left: 1.1em;
+  font-weight: 500;
+}
+
+/* Offline: the live-scan target shrinks so "Take photo, scan later" stays above the fold. */
+.viewfinder--compact {
+  aspect-ratio: auto;
+  min-height: 120px;
+  padding: var(--space-4);
+}
+
+.viewfinder--compact .viewfinder__hint {
+  display: none;
+}
+
+/* ───────────── Phase 5: per-record sync problems ───────────── */
+
+.record-problem {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  border-left: 3px solid var(--color-danger);
+  background: var(--color-danger-soft);
+  font-size: var(--text-sm);
+}
+
+.record-problem--compact {
+  margin: 0;
+}
+
+.record-problem__text {
+  display: flex;
+  gap: var(--space-2);
+  color: var(--color-ink);
+}
+
+.record-problem__text svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--color-danger);
+}
+
+.record-problem__text strong {
+  color: var(--color-danger);
+}
+
+.record-problem__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* On a shot row: under the shot, full width. */
+.shot-row {
+  flex-wrap: wrap;
+}
+
+.shot-row > .record-problem {
+  flex-basis: 100%;
+  margin-bottom: 0;
+}
+
+.bean-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-1);
+}
+
+.bean-item > .list__row {
+  flex: 1;
+  min-width: 0;
+}
+
+.bean-item__edit {
+  flex: none;
+  color: var(--color-ink-muted);
+}
+
+.bean-item > .record-problem {
+  flex-basis: 100%;
+}
+
+.sheet--scroll {
+  max-height: 85dvh;
+  overflow-y: auto;
+}
+
+.problem-list {
+  display: grid;
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+}
+
+.problem-list__title {
+  margin-bottom: var(--space-1);
+  font-weight: 650;
+}
+
+/* ───────────── Phase 5: finish a bag / next bag ───────────── */
+
+.finish-bag {
+  display: flex;
+  justify-content: center;
+  margin-top: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.finish-bag .link-button {
+  color: var(--color-ink-muted);
+}
+
+.next-bag {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  padding: var(--space-6) var(--space-4);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  text-align: center;
+}
+
+.next-bag__icon {
+  display: inline-grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-ink);
+}
+
+.next-bag__title {
+  font-size: var(--text-lg);
+  font-stretch: var(--stretch-display);
+  font-weight: 700;
+}
+
+.next-bag__body {
+  color: var(--color-ink-muted);
+  max-width: 32ch;
+}
+
+.next-bag__actions {
+  display: grid;
+  gap: var(--space-2);
+  width: 100%;
+  margin-top: var(--space-3);
+}
+
+/* ───────────── Phase 5: install hint ───────────── */
+
+.install-hint {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-8);
+  padding: var(--space-4);
+  border: 1px dashed var(--color-line-strong);
+  border-radius: var(--radius-lg);
+}
+
+.install-hint__title {
+  font-size: var(--text-md);
+  font-weight: 650;
+}
+
+.install-hint__body {
+  font-size: var(--text-sm);
+  color: var(--color-ink-muted);
+}
+
+.install-hint__share {
+  display: inline;
+  vertical-align: -3px;
+}
+
+.install-hint__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
 }

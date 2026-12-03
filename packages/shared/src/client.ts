@@ -26,6 +26,11 @@ export const HealthResponse = z.object({
   version: z.string(),
   db: z.enum(['pglite', 'postgres']),
   visionMode: z.enum(['mock', 'claude']),
+  /**
+   * False when VISION_MODE=claude but no ANTHROPIC_API_KEY is configured: /api/scan would answer
+   * 503 `scan_not_configured`, so the app can offer manual entry up front. Optional for old servers.
+   */
+  scanReady: z.boolean().optional(),
   time: z.string(),
 });
 export type HealthResponse = z.infer<typeof HealthResponse>;

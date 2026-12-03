@@ -2,9 +2,15 @@ import type { AddressInfo } from 'node:net';
 import { serve } from '@hono/node-server';
 import { expect, test as base, type BrowserContext, type Page } from '@playwright/test';
 import { sql } from 'drizzle-orm';
-import { createApp } from '../../apps/api/src/app';
-import { testConfig } from '../../apps/api/src/config';
+import { createApp, type AppDeps } from '../../apps/api/src/app';
+import { testConfig, type Config } from '../../apps/api/src/config';
 import { createDb, type DbHandle } from '../../apps/api/src/db/client';
+import { E2E_ACCESS_TOKEN, PORTS, url } from './constants';
+
+export { E2E_ACCESS_TOKEN, PORTS };
+
+/** Projects whose tests get a private API (`api` fixture). `prod` runs it in AUTH_MODE=token. */
+const ISOLATED_API_PROJECTS = new Set(['phone', 'prod']);
 
 /** Failure screenshots also go here (outside the repo) so the manager can open them. */
 export const SHOT_DIR = process.env.E2E_SHOT_DIR ?? '/tmp/claude-0/-home-user-Beanz/1ca5e01c-64fd-5e97-a6a2-ee1c49e55af9/scratchpad/e2e';
@@ -17,6 +23,9 @@ const IGNORED_CONSOLE = [
   /WebSocket connection to 'ws:\/\/localhost:\d+\/.*' failed/,
   // Chromium logs every failed fetch while the context is offline / the API is deliberately down.
   /Failed to load resource: net::ERR_(INTERNET_DISCONNECTED|CONNECTION_REFUSED|FAILED)/,
+  // `prod` project (AUTH_MODE=token): a device without a (valid) access code gets 401 by design
+  // until the code is entered. Only the token-mode servers can answer 401.
+  /Failed to load resource: the server responded with a status of 401/,
 ];
 
 /**
@@ -43,7 +52,10 @@ export type IsolatedApi = {
   delayMs: number;
   /** Requests served so far, e.g. `POST /api/sync`. */
   calls: string[];
-  /** Calls the private app directly (Node side), e.g. to read what reached the server. */
+  /**
+   * Calls the private app directly (Node side), e.g. to read what reached the server. In the
+   * `prod` project the test token is added unless the caller sets an authorization header.
+   */
   request(path: string, init?: RequestInit): Promise<Response>;
 };
 
@@ -57,13 +69,18 @@ type WorkerFixtures = {
 type Fixtures = {
   /** Console errors and uncaught page errors seen during the test. Asserted empty after each test. */
   pageErrors: string[];
-  /** Phone project only (null elsewhere): the test's private API. */
+  /** Phone and prod projects only (null elsewhere): the test's private API. */
   api: IsolatedApi | null;
 };
 
 export const test = base.extend<Fixtures, WorkerFixtures>({
   apiWorker: [
-    async ({}, use) => {
+    async ({}, use, workerInfo) => {
+      // `prod` = the deployed shape: bearer token required, CORS for the production web origin.
+      const config =
+        workerInfo.project.name === 'prod'
+          ? testConfig({ authMode: 'token', appAccessToken: E2E_ACCESS_TOKEN, corsOrigins: [url(PORTS.prod)] })
+          : testConfig();
       type Booted = { app: ReturnType<typeof createApp>; handle: DbHandle };
       const state: { boot: Promise<Booted> | null } = { boot: null };
       const inflight = new Set<Promise<unknown>>();
@@ -73,7 +90,7 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
           (state.boot ??= (async () => {
             const handle = await createDb({});
             await handle.migrate();
-            return { app: createApp({ db: handle.db, dbKind: handle.kind, config: testConfig() }), handle };
+            return { app: createApp({ db: handle.db, dbKind: handle.kind, config }), handle };
           })()),
       });
       await Promise.allSettled([...inflight]);
@@ -84,7 +101,7 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
 
   api: [
     async ({ context, apiWorker }, use, testInfo) => {
-      if (testInfo.project.name !== 'phone') return use(null);
+      if (!ISOLATED_API_PROJECTS.has(testInfo.project.name)) return use(null);
       const { app, handle } = await apiWorker.get();
       // Let the previous test's last requests finish before emptying the server (no leaks).
       await Promise.allSettled([...apiWorker.inflight]);
@@ -123,7 +140,11 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
             return p.finally(() => apiWorker.inflight.delete(p));
           });
         },
-        request: async (path, init) => app.fetch(new Request(`http://beanz.test${path}`, init)),
+        request: async (path, init) => {
+          const headers = new Headers(init?.headers);
+          if (testInfo.project.name === 'prod' && !headers.has('authorization')) headers.set('authorization', `Bearer ${E2E_ACCESS_TOKEN}`);
+          return app.fetch(new Request(`http://beanz.test${path}`, { ...init, headers }));
+        },
       };
       await api.attach(context);
       await use(api);
@@ -259,4 +280,50 @@ export async function expectNoHorizontalOverflow(page: Page) {
       .map((el) => `${el.tagName.toLowerCase()}${el.className ? '.' + String(el.className).split(' ').join('.') : ''}`),
   }));
   expect(m.scroll, `horizontal overflow (${m.scroll}px > ${m.client}px): ${m.offenders.join(', ')}`).toBeLessThanOrEqual(m.client);
+}
+
+/**
+ * A private Beanz API with its own config (e.g. `VISION_MODE=claude` without a key, a small
+ * `SCAN_MAX_BYTES`, an injected vision client): the real Hono app on its own in-memory PGlite.
+ * `attach(ctx)` replaces the context's default `/api/*` routing (the `api` fixture) with this app.
+ * Call `close()` at the end of the test.
+ */
+export async function startCustomApi(overrides: Partial<Config>, deps: Pick<AppDeps, 'vision'> = {}) {
+  const handle = await createDb({});
+  await handle.migrate();
+  const app = createApp({ db: handle.db, dbKind: handle.kind, config: testConfig(overrides), ...deps });
+  const calls: string[] = [];
+  const inflight = new Set<Promise<unknown>>();
+  return {
+    app,
+    calls,
+    async attach(ctx: BrowserContext) {
+      await ctx.unrouteAll({ behavior: 'ignoreErrors' });
+      await ctx.route('**/api/**', (route) => {
+        const req = route.request();
+        const u = new URL(req.url());
+        calls.push(`${req.method()} ${u.pathname}`);
+        const body = req.postDataBuffer();
+        const p = (async () => {
+          const res = await app.fetch(
+            new Request(`http://beanz.test${u.pathname}${u.search}`, {
+              method: req.method(),
+              headers: req.headers(),
+              body: body && req.method() !== 'GET' && req.method() !== 'HEAD' ? new Uint8Array(body) : undefined,
+            }),
+          );
+          await route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers.entries()), body: Buffer.from(await res.arrayBuffer()) });
+        })().catch((e: unknown) => {
+          if (!/closed|disposed|already handled/i.test(String(e))) throw e;
+        });
+        inflight.add(p);
+        return p.finally(() => inflight.delete(p));
+      });
+    },
+    request: (path: string, init?: RequestInit) => app.fetch(new Request(`http://beanz.test${path}`, init)),
+    async close() {
+      await Promise.allSettled([...inflight]);
+      await handle.close();
+    },
+  };
 }

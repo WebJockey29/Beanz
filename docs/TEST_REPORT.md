@@ -1,6 +1,247 @@
 # Beanz test report
 
+> **Update (manager, re-verified):** the queued-scan 502 retry bug is fixed (`apps/web/src/lib/backoff.ts`, `scan-queue.ts`, `scan-result.ts`), and its `test.fail()` marker was removed. Full run: e2e **232/232**, unit tests 110/17/94(+1 skipped)/78/16. **Phase 5 polish verdict: PASS.**
+
+
 Owner: `e2e-tester`. Newest run first.
+
+## 2026-12-02: Phase 5 polish: scan-later retry, edit a bean, finish a bag, per-record sync problems, install hint
+
+- **Commit:** `80714d3`, plus the uncommitted e2e changes from this round: new `e2e/web/polish-phase5.spec.ts` (13 tests), 2 Phase 5
+  screens added to `e2e/a11y/a11y.spec.ts`, and a race fix in `e2e/web/shell.spec.ts` (see below). No spec used `sync-flagged`; the new
+  problems journey asserts it is gone.
+- **Environment:** Node 22.23.5, npm 10.9.9, preinstalled Chromium.
+- **Verdict: PASS with one bug (marked `test.fail()`).** Every Phase 5 journey works end to end. The one bug: a queued scan that gets a
+  502 is failed at once instead of retried on the timer.
+
+### Results by layer
+
+| Layer | Command | Passed | Failed | Notes |
+|---|---|---|---|---|
+| Typecheck (workspaces) | `npm run typecheck` | 4/4 | 0 | |
+| Typecheck (e2e) | `npx tsc -p e2e/tsconfig.json` | ✓ | 0 | |
+| Unit: model / shared / api / web | `npm test` | 110 / 17 / 94 (+1 skipped) / 73 | 0 | skip = opt-in live scan test |
+| Unit: legacy | 〃 | 16 | 0 | |
+| Build | `npm run build` | ✓ | 0 | web 53 precache entries (869 KiB); api `dist/server.js` |
+| E2E `phone`: polish-phase5 (new) | `npm run test:e2e` | 12 (+1 expected fail) | 0 | |
+| E2E `phone`: a11y, new screens | 〃 | 4 | 0 | Edit bean, Edit bean (unknown id): names + axe |
+| E2E everything else | 〃 | 215 | 0 | unchanged suite |
+| **E2E total** | | **232** (incl. 1 `test.fail`) | **0** | 3.4 min |
+| New spec, stability | `--repeat-each 3` (4 workers, then 2 workers) | 39 + 39 | 0 | no flakes |
+
+### What the new tests cover
+
+- **Scan later, retry with backoff** (`page.clock`, no real waiting): photo queued offline → 10 min offline = **0** attempts → online with
+  `/api/scan` unreachable (connection refused) → attempt at once, then exactly at **+30 s, +60 s, +2 min, +4 min, +5 min, +5 min**
+  (each checked just before and just after the due time) → offline again = timer dropped (20 min, no attempt) → online with the server up →
+  read at once, toast, `scan-queued-ready` → queue empty = no more timers (30 min). Second test: server recovers between retries → the next
+  timed retry reads it, "Check details" opens the review.
+- **Edit a bean:** pencil `bean-edit-<id>` (the row still brews) → `/beans/:id` prefilled, no flags, "Save changes" → name, roast
+  (light → dark), origin, process → toast, list updated → the server has the same id with the edits and `source: 'manual'` kept → Brew
+  starts coarser. Unknown id → `bean-edit-missing` → back to Beans.
+- **Finish a bag:** 3 too-fast shots at 14 → `brew-finish-bag` → dialog (Cancel keeps it) → confirm → toast → `brew-next-bag` with Scan /
+  Pick / Same, no recommendation → server bag has `finishedAt`; History keeps 3 shots, "finished" → **Another bag of the same** → new open
+  bag of the same bean on the same machine (server), reason "previous bag". The card's setting equals `recommend()` (apps/web glue +
+  `@beanz/model`, run in Node on the server data) **with** the finished bag, which differs from a cold start and is finer than 14; survives a
+  reload. Undo reopens the bag (server `finishedAt: null`); Scan/Pick navigate.
+- **Per-record problems** (`/api/sync` forwarded to the real API with the chosen records taken out of the push and returned as
+  `validation_error`, `retryable: false`): refused bean edit → `record-problem-<id>` on the Beans row and on `/beans/:id` with the reason,
+  badge `data-flagged=1` ("1 change couldn't be saved…"), `sync-flagged` absent → badge opens `sync-problems` → Discard → confirm → the
+  server copy is back (also after reload), badge cleared → a new edit refused → server fixed → **Try again** resends it → server has it.
+  Refused new shot → problem on its History row; Discard removes it (server never had it, `GET /api/shots/:id` 404) and the recommendation
+  returns to its earlier value. Try again while still refused → the problem comes back; after the fix → synced.
+- **Install hint:** Chromium (synthetic `beforeinstallprompt`): hidden until installable → **Install app** calls `prompt()` once → gone,
+  also after reload. **Not now** → never again (reload, new tab). iPhone Safari UA: Share → Add to Home Screen copy, "Got it", no install
+  button; stays across a reload of the same visit, **not** shown on the next app start (new tab), dismissed for good.
+- **axe** (no critical/serious, WCAG 2.2 AA tags) on: Edit bean, Edit bean missing, finish dialog, next-bag card, Beans and History with a
+  record problem, sync-problems sheet, discard dialog, install hint (Chromium and iOS). **Zero** violations of those impacts.
+
+### Bugs
+
+| # | Owner | Severity | Where | Repro |
+|---|---|---|---|---|
+| 1 | `frontend-ux` | minor | `apps/web/src/data/scan-queue.ts` (`drainScanQueue`) + `lib/backoff.ts` (`scanRetryAction`) | Queue a photo offline → go online while `/api/scan` answers **502 `upstream_error`** → the photo is marked `failed` at once ("Beanz couldn't read your saved bag photo"); no timed retry, though the server recovers 30 s later. Only a network failure (status 0) starts the backoff. A real "server down" (Worker error, gateway 502/503/504, overloaded vision) arrives as 5xx, so it never gets the retry. CONTRACTS says 502 = "try again". Expected: retryable 5xx keep the photo pending and follow the 30 s → 5 min backoff. `test.fail()`: `polish-phase5.spec.ts` "server answers 502 …". |
+
+### Test fix (not a product bug)
+
+- `shell.spec.ts` "choosing the fixture photo runs uploading → review" failed once in the first full run (2 of 3 isolated reruns passed):
+  the demo upload is so short that the uploading stage and its thumbnail could come and go between two `toBeVisible()` polls. It now
+  records the rendered stages with a `MutationObserver`; 10/10 on `--repeat-each 10`, then green in the full run.
+
+### Gaps noticed (not bugs)
+
+- Discarding a never-synced record logs a browser 404 (`GET /api/<entity>/:id`). Expected by design; allowed in that test only.
+- The install hint's real `beforeinstallprompt` (installable PWA on `preview`) and real iOS Safari are not exercised: the event is
+  synthetic and iOS is a UA override on Chromium.
+- The record-problem block on a **machine card** and on a **bag** (History section / bean row) is not driven end to end (bean and shot are).
+
+## 2026-12-02: Phase 3 (real bag scanning): `/api/scan` claude/mock, extraction spec, web camera flow
+
+- **Commit:** `64540e1`, plus the uncommitted e2e changes from this round: new `e2e/web/scan-phase3.spec.ts`, new
+  `e2e/api/scan-phase3.spec.ts`, new `e2e/support/vision-stub.ts`, `startCustomApi` in `e2e/support/fixtures.ts`, 12 scan states
+  added to `e2e/a11y/a11y.spec.ts`.
+- **Environment:** Node 22.23.5, npm 10.9.9, preinstalled Chromium. No `ANTHROPIC_API_KEY` in this session: no real Claude call was made.
+- **Verdict: PASS.** J1 now runs end to end through the real scan pipeline. No bugs found, no `test.fail()` markers.
+
+### Results by layer
+
+| Layer | Command | Passed | Failed | Notes |
+|---|---|---|---|---|
+| Typecheck (workspaces) | `npm run typecheck` | 4/4 | 0 | |
+| Typecheck (e2e) | `npx tsc -p e2e/tsconfig.json` | ✓ | 0 | |
+| Unit: model / shared / api / web | `npm test` | 110 / 17 / 94 (+1 skipped) / 56 | 0 | the skip is the opt-in live test (`scan-live.test.ts`) |
+| Unit: legacy | 〃 | 16 | 0 | |
+| Build | `npm run build` | ✓ | 0 | web 50 precache entries (850 KiB); api `dist/server.js` |
+| E2E `phone`: scan-phase3 (new) | `npm run test:e2e` | 13 | 0 | J1 full, error states, offline queue |
+| E2E `api`: scan-phase3 (new) | 〃 | 9 | 0 | daily cap, no-key server, VISION_MODE default |
+| E2E `phone`: a11y, new scan states | 〃 | 24 | 0 | 12 states × (names + axe); **zero** axe violations of any impact |
+| E2E everything else | 〃 | 169 | 0 | unchanged Phase 1–2 suite |
+| **E2E total** | | **215** | **0** | 2.5 min, 2 workers |
+| New specs, stability | `--repeat-each 3` (2 workers: both files; 4 workers: web file) | 66 + 39 | 0 | no flakes |
+
+### What the new tests cover
+
+- **J1 full, mock vision** (`scan-phase3` "onboard → Scan → …"): onboarding → `/beans/scan` → the fixture photo through the file input
+  → uploading → review. The intercepted `POST /api/scan` multipart `image` part is `image/jpeg`, starts `FF D8 FF`, carries no EXIF
+  segment (canvas re-encode) and is under `SCAN_VISION_MAX_BYTES` (3.75 MiB). Review: exactly one flag (`roastLevel`, the server's
+  `checkThis`) with `bean-evidence-roastLevel` "Light roast", summary "1 field needs a quick check", the mock warning in
+  `scan-warnings`, **More details** open with `bean-producer` filled. Editing roast level clears the flag → Save → Brew toast
+  "… saved. Here's your starting grind." and a recommendation. Via the API: the bean has every extracted field (incl. `altitudeRangeM`,
+  `producer`, `species`, `intendedUse`, `netWeightG`, `isBlend`, `isDecaf: false` from null, `source: 'scan'`, `extractionConfidence`),
+  `roastLevel` is the edit and `roastLevelBasis` was dropped (edited); one bag on the onboarded machine.
+- **J1 with `VISION_MODE=claude` and a recorded upstream** (`e2e/support/vision-stub.ts`): the real Anthropic SDK and the real
+  `@beanz/model` spec (`normalise`) run; only `fetch` is replaced (no network). The upstream request carries the JPEG as a base64 image block;
+  the review shows the spec's `checkThis` (variety, process) and their evidence, altitude as the range midpoint; the saved bean matches.
+- **Error states, real server responses:** `VISION_MODE=claude` with no key → health `scanReady:false` → `scan-not-ready` notice, camera
+  and library buttons disabled, manual entry primary; a forced upload gets the real **503** → neutral (not red) "Scanning isn't set up yet"
+  → manual entry. Server with `SCAN_MAX_BYTES=4096` → real **413** → "This photo is too big to send" → Retake. A text file named
+  `label.jpg` is sent as-is → real **415** → "Beanz can't open this photo". An undecodable HEIC fails client-side with **no upload**.
+  Connection refused mid-upload → "You're offline" → `scan-error-save-later`.
+- **Error states, `page.route` with the contract's bodies:** 422 `not_a_coffee_bag` (Retake, no retry), 429 `scan_limit_reached` with
+  `{limit, resetsAt}` (manual entry primary, no retry), 502 `upstream_error` (Try again resends the **same** prepared photo, byte for byte,
+  and the real mock scan then succeeds), 401 → `scan-enter-code` opens the access-code sheet. Cancel mid-upload returns to capture and no
+  late review appears.
+- **Offline scan later:** offline → `scan-save-later` opens the camera input (`capture=environment`) → "Photo saved" → `scan-queued`
+  "1 photo is waiting" with **no** scan request → online → scanned once automatically → toast "Your saved bag photo has been read." →
+  `scan-queued-ready` (axe-checked) → toast **Check details** → `?queued=` review with flags → Save → recommendation; the queue entry is gone
+  and the server has one `source: 'scan'` bean. The "server down during upload" variant is drained on the next app start (reload).
+- **Daily cap (API, real app built from env vars via `loadConfig`):** `SCAN_DAILY_LIMIT=2`: two claude-mode scans pass, the third is
+  429 `scan_limit_reached` with `details {limit: 2, resetsAt: next UTC midnight}` and never reaches the model. Free failures don't count:
+  400 (empty), 415 (not an image; HEIC in claude mode), 413 (> 3.75 MiB in claude mode) never reach the model; a rejected key (503) and
+  overloaded-after-retry (502) are refunded. Billed failures do count: a refusal (502) and `not_a_coffee_bag` (422). `SCAN_DAILY_LIMIT=0`
+  disables scanning. Unset `VISION_MODE` resolves to claude with a key and mock without.
+- **Note on "the third *mock* scan":** `VISION_MODE=mock` returns the fixture before the quota is taken, so mock scans are **never** capped
+  (asserted: 4 mock scans with `SCAN_DAILY_LIMIT=2` all succeed). That matches CONTRACTS ("only scans that reach the model count"), so the cap
+  is tested in claude mode with the stubbed upstream.
+
+### Live check (manual, opt-in; never run in CI)
+
+The backend's live test reads `e2e/fixtures/bag-synthetic.jpg` through the real Claude API (a few cents). It is skipped unless both
+variables are set (confirmed: `npm test -w @beanz/api -- scan-live` → 1 skipped).
+
+```bash
+LIVE_VISION=1 ANTHROPIC_API_KEY=sk-ant-… npm test -w @beanz/api -- scan-live
+# optional: VISION_MODEL=<model id> to try another model
+```
+
+Then a by-hand check on a phone-size browser: put the key in `apps/api/.env` with `VISION_MODE=claude`, `npm run dev`, scan a real bag
+at `http://localhost:5174/beans/scan`, and confirm the review, flags and evidence look right. Record the result here.
+
+### Unverified until a live key exists
+
+- The real Messages API accepting the request as sent (structured-output schema via `output_config.format`, the server-side fallback beta,
+  effort `low`), real latency against the 30 s per-attempt timeout, and real token/cost figures.
+- Extraction quality on real labels (photos, glare, curved bags, non-English labels); whether the 0.6 `checkThis` threshold flags the right fields.
+- Real upstream failure shapes (429/529 with `retry-after`, refusals, a revoked key → 503) — only scripted here.
+- Real phone cameras: iOS/Android capture input, EXIF orientation of real photos, HEIC from iPhone through Safari's `<img>` decode,
+  multi-MB originals shrinking under 1.5 MB. Only Chromium with a 600×800 fixture is tested.
+- The Worker runtime with `VISION_MODE=claude` (SDK on workerd, base64 of a ~1 MB image under the CPU limit).
+
+### Gaps noticed (not bugs)
+
+- `ScanQueueRunner` only retries on an `online` event, a queue change, or app start. If the server (not the network) was down when a photo
+  was queued, the photo waits until the next of those (verified: a reload drains it). A periodic retry would help (`frontend-ux`).
+
+## 2026-12-02: Phase 2 (go live): production build + token auth, machine merge, deletes, Worker
+
+- **Update (manager, 2026-12-02, re-verified):** the `deleted`-rejection badge bug is fixed (`apps/web/src/data/sync-engine.ts`), delete-a-shot was added in History, and the `test.fail()` marker was removed. Full run: **e2e 169/169**, unit tests 88/17/67/37/16 all passing. **Phase 2 verdict: PASS.** Still unverified until the first real deploy: Neon, the Cloudflare runtime, deploy.yml wiring, and the iPhone token flow.
+- **Commit:** `1c6a144`, plus the uncommitted e2e/CI changes from this round (`playwright.config.ts`, `e2e/support/constants.ts`,
+  `e2e/support/fixtures.ts`, new `e2e/prod/token.spec.ts`, new `e2e/web/sync-phase2.spec.ts`, `.github/workflows/ci.yml`).
+- **Environment:** Node 22.23.5, npm 10.9.9, preinstalled Chromium, local Postgres 16, wrangler 4.164.0 (`--local`, workerd).
+- **Verdict: PASS with one minor bug (marked `test.fail()`).** Every Phase 2 journey works end to end. The new specs ran 3× on
+  2 workers (30/30) and 3× on 4 workers (30/30) with no flakes.
+
+### Results by layer
+
+| Layer | Command | Passed | Failed | Notes |
+|---|---|---|---|---|
+| Typecheck (workspaces) | `npm run typecheck` | 4/4 | 0 | |
+| Typecheck (e2e) | `npx tsc -p e2e/tsconfig.json` | ✓ | 0 | |
+| Unit: model / shared / api / web | `npm test` | 88 / 17 / 67 / 35 | 0 | |
+| Unit: legacy | 〃 | 16 | 0 | |
+| Build | `npm run build` | ✓ | 0 | web 51 precache entries (814 KiB, lazy routes); api `dist/server.js` |
+| Worker build | `npm run build:worker -w @beanz/api` | ✓ | 0 | dry run, 1218 KiB / 220 KiB gzip, no account needed |
+| Worker smoke (local) | `wrangler dev --local` + Postgres 16 + `scripts/smoke.mjs` (`SMOKE_WRITE=1`) | 10/10 checks | 0 | health, 401s, CORS preflight, REST + sync, learnedParams, merge |
+| E2E `prod` (new) | `npm run test:e2e` | 5 | 0 | production build ↔ token-mode API |
+| E2E `phone`: sync-phase2 (new) | 〃 | 4 (+1 expected fail) | 0 | merge + deletes win |
+| E2E everything else | 〃 | 159 | 0 | unchanged Phase 1 suite |
+| **E2E total** | | **169** (incl. 1 `test.fail`) | **0** | 1.9 min, 2 workers |
+| New specs, stability | `--repeat-each 3` (2 and 4 workers) | 30 + 30 | 0 | |
+| Prod real-wire test vs the **Worker** | `wrangler dev --local --port 8789` + Postgres, `--project=prod -g "real wire" --repeat-each 3` | 3 | 0 | ad hoc: real CORS preflights, 401 → sheet → code → sync on workerd |
+
+### What the new tests cover
+
+- **`prod` project** (`e2e/prod/token.spec.ts`): `vite build` with `VITE_API_URL=http://localhost:8789` served by `vite preview` on :4175
+  (output in `node_modules/.e2e/web-prod`, so it never races the `pwa` build). Each test gets a private token-mode API (real Hono app,
+  in-memory PGlite, `AUTH_MODE=token`, CORS for :4175); the browser's cross-origin calls are routed into it.
+  - `#token=` link: saved to `localStorage['beanz.accessToken']`, hash stripped, no history entry with the token; J1-lite syncs; every
+    call goes to the absolute API URL and carries `Bearer <token>` (health excepted).
+  - No code: the sheet opens over onboarding; the badge reads `locked` "Enter code"; J2 (fast + sour → finer) works locally; nothing reaches
+    the server and the sync loop stays paused. A wrong code shows "That code doesn't match", saves nothing, sends no sync. The right code
+    (pasted as the whole link with spaces) closes the sheet, drains the outbox kept while locked (machine + shot on the server, same machine id), and survives a reload.
+  - J7 offline with a token: pending offline, syncs on reconnect, survives a reload.
+  - Settings → This device: `saved` → Change with a wrong code keeps the old one → Forget (confirm sheet) → `none` and storage cleared →
+    the next write gets 401: sheet, `locked`, `required` → entering the code from Settings syncs the queued shot.
+  - Real wire: no routing, the shared `api-token` web server on :8789 (Node, `AUTH_MODE=token`). Real browser CORS preflights; the 401 is
+    readable cross-origin. Also run 3× against the Worker itself under `wrangler dev --local` with Postgres (see table).
+- **Duplicate-machine merge** (`e2e/web/sync-phase2.spec.ts`): A onboards and syncs. B's `/api` is cut off (connection refused, B only),
+  B onboards (its own Barista Express with `presetId: sage-barista-express`), logs a shot, reconnects. The server ends with one live machine
+  (A's); B's machine is a tombstone with `mergedIntoId` = A's id; B's shot and bag point at A's machine; B shows one machine, the shot in History,
+  and Brew "on your Barista Express"; A pulls the shot. **A device that has synced before** and adds a second Barista Express from the preset
+  picker keeps both (2 live machines, no `mergedIntoId`, survives a reload).
+- **Deletes win**: A deletes a shot → B, after its next sync, no longer shows it. B edits the shot offline (rating 3 → 5) while A deletes it;
+  B reconnects: its outbox empties, the shot stays gone on B, A and a fresh third device, and the server tombstone keeps A's data (rating 3).
+  *How A deletes:* the web app has **no delete-shot control** yet, so the test writes what the app's own `deleteRecord` writes (tombstone + outbox
+  entry in IndexedDB) and lets A's sync engine push it. B's stale edit is written the same way.
+
+### Bug (marked `test.fail()`)
+
+| # | Owner | Test | Repro / evidence |
+|---|---|---|---|
+| 5 | `frontend-ux` | `sync-phase2` "after a stale edit loses to a delete, B's badge does not report an error" | B edits a shot offline, A deletes it, B reconnects. The server rejects B's push as `deleted` (correct), the tombstone is applied (correct), but `apps/web/src/data/sync-engine.ts` (runOnce, step 4) adds **every** non-retryable rejection to `meta.flagged`, including `deleted`. B's badge turns red "1 not synced" ("Beanz will retry", which it never will) and Brew shows "1 change couldn't be saved to your account" until dismissed. CONTRACTS §4: `deleted` → remove from outbox and apply the tombstone, nothing to flag. Minor (nothing is lost), but it tells the owner something failed when the sync rule worked as designed. |
+
+### Unverified until the first real deploy
+
+- Neon itself (pooled endpoint, TLS + `channel_binding`, cold-start latency) and the real Cloudflare network/edge; the Worker was only run
+  under `wrangler dev --local` (workerd) against a local Postgres 16 without TLS.
+- Workers free-tier CPU limit (10 ms) under real traffic; `ctx.waitUntil` learnedParams refresh on the real runtime.
+- `deploy.yml` (Cloudflare API calls, `wrangler secret bulk`, Pages project creation, the `CORS_ORIGINS` / `VITE_API_BASE_URL` wiring
+  between the two). The deploy workflow sets `VITE_API_BASE_URL`; the e2e build uses `VITE_API_URL` (both are read by `lib/access.ts`).
+- The new CI `worker-smoke` job (Postgres service + `wrangler dev --local` + smoke) was reproduced locally command for command but has not
+  run on GitHub yet.
+- iPhone Home Screen app: separate storage from Safari, paste sheet on first launch, clipboard permission. Only Chromium at phone size is tested here.
+- HTTPS-only behaviour (secure-context APIs, mixed content) is not exercised: everything runs on http://localhost.
+
+### Phase 3 gaps (for the plan)
+
+- No **delete or edit shot** UI (History is read-only): the cross-device delete test has to write IndexedDB directly. Once a control exists,
+  switch `deleteOnA` to it.
+- The real label scan (`VISION_MODE=claude`) has no e2e yet; plan a recorded-response fixture so CI needs no API key, plus a key-guarded manual run.
+- `api-token` (:8789) is one shared account; the real-wire test tolerates leftovers from earlier repeats. Fine now; if more real-wire tests
+  are added, give each its own HTTP server (like `startHttpApi`) with a token config.
+- No test yet for a token **rotation** while a device is mid-sync (old token → 401 mid-outbox), or for `localStorage` blocked (the in-memory fallback).
+
+---
 
 ## 2026-12-02: Phase 1 final: bugs 1–4 fixed, J4 redesigned, flake found and fixed
 

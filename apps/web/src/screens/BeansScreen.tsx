@@ -4,7 +4,9 @@ import { ScreenHeader } from '../components/ScreenHeader';
 import { EmptyState, ErrorState, Skeleton } from '../components/States';
 import { useViewState } from '../lib/demo';
 import { ROAST_LABEL, roastAge } from '../lib/format';
-import { useActions, useBrewContext } from '../data/store';
+import { RecordProblem } from '../components/RecordProblem';
+import { outboxKey } from '../data/db';
+import { useActions, useBrewContext, useRecordProblems } from '../data/store';
 import { useToast } from '../lib/toast';
 
 export function BeansScreen() {
@@ -14,6 +16,7 @@ export function BeansScreen() {
   const actions = useActions();
   const { data, machine, bean: current } = useBrewContext();
   const { beans, bags, shots } = data;
+  const problems = useRecordProblems();
   const currentBeanId = current?.id;
   const view = forced !== 'ready' ? forced : !data.ready ? 'loading' : data.error ? 'error' : beans.length === 0 ? 'empty' : 'ready';
 
@@ -45,8 +48,10 @@ export function BeansScreen() {
               const bagIds = bags.filter((g) => g.beanId === b.id).map((g) => g.id);
               const count = shots.filter((s) => bagIds.includes(s.bagId)).length;
               const isCurrent = b.id === currentBeanId;
+              // A refused change to the bean itself, or to one of its bags (bags have no row of their own).
+              const problem = problems.get(outboxKey('beans', b.id)) ?? bagIds.map((id) => problems.get(outboxKey('bags', id))).find(Boolean);
               return (
-                <li key={b.id}>
+                <li key={b.id} className="bean-item">
                   <Link
                     to="/"
                     className="list__row"
@@ -73,8 +78,11 @@ export function BeansScreen() {
                           .join(', ')}
                       </span>
                     </span>
-                    <Icon name="chevron" size={20} className="list__chevron" />
                   </Link>
+                  <Link to={`/beans/${b.id}`} className="icon-button bean-item__edit" aria-label={`Edit ${b.name}`} data-testid={`bean-edit-${b.id}`}>
+                    <Icon name="pencil" size={20} />
+                  </Link>
+                  {problem && <RecordProblem problem={problem} />}
                 </li>
               );
             })}

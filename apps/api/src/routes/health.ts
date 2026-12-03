@@ -16,6 +16,7 @@ export const healthRoutes = new Hono<AppEnv>().get('/', async (c) => {
     version: API_VERSION,
     db: dbKind,
     visionMode: config.visionMode,
+    scanReady: config.visionMode === 'mock' || !!config.anthropicApiKey,
     time: new Date().toISOString(),
   };
   return c.json(body);

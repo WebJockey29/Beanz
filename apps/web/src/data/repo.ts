@@ -80,6 +80,8 @@ export function createBean(db: Db, fields: BeanCreate) {
   return writeRecord(db, 'beans', bean);
 }
 
+export const updateBean = (db: Db, id: string, changes: Partial<Bean>) => patch(db, 'beans', id, changes);
+
 export function openBag(db: Db, beanId: string, machineId: string | null) {
   const m = meta();
   const bag: Bag = { beanId, machineId, openedAt: m.createdAt, finishedAt: null, ...m };

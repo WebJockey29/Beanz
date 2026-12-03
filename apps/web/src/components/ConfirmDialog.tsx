@@ -8,10 +8,12 @@ type Props = {
   confirmLabel: string;
   onConfirm: () => void;
   testid: string;
+  /** `primary` for a confirm that loses nothing (e.g. finishing a bag). */
+  tone?: 'danger' | 'primary';
 };
 
 /** Destructive confirmation as a bottom sheet (Radix Dialog: focus trap, Esc, scroll lock). */
-export function ConfirmDialog({ trigger, title, body, confirmLabel, onConfirm, testid }: Props) {
+export function ConfirmDialog({ trigger, title, body, confirmLabel, onConfirm, testid, tone = 'danger' }: Props) {
   return (
     <Dialog.Root>
       <Dialog.Trigger asChild>{trigger}</Dialog.Trigger>
@@ -22,7 +24,7 @@ export function ConfirmDialog({ trigger, title, body, confirmLabel, onConfirm, t
           <Dialog.Description className="sheet__body">{body}</Dialog.Description>
           <div className="sheet__actions">
             <Dialog.Close asChild>
-              <button type="button" className="button button--danger" data-testid={`${testid}-confirm`} onClick={onConfirm}>
+              <button type="button" className={`button button--${tone}`} data-testid={`${testid}-confirm`} onClick={onConfirm}>
                 {confirmLabel}
               </button>
             </Dialog.Close>

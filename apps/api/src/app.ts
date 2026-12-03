@@ -10,11 +10,19 @@ import { healthRoutes } from './routes/health';
 import { machineRoutes } from './routes/machines';
 import { scanRoutes } from './routes/scan';
 import { syncRoutes } from './routes/sync';
+import type { VisionClient } from './vision/claude';
 
 export interface AppDeps {
   db: Db;
   dbKind: 'pglite' | 'postgres';
   config: Config;
+  /**
+   * Runs non-essential work (the learnedParams refresh) after the response is sent. The Workers
+   * entry passes `ctx.waitUntil`; when absent (Node, tests) the work is awaited before responding.
+   */
+  background?: (task: Promise<unknown>) => void;
+  /** Overrides the Claude vision client built from config (tests inject one with a fake fetch). */
+  vision?: VisionClient;
 }
 
 export type AppEnv = { Variables: AuthVars & { deps: AppDeps } };
@@ -23,12 +31,12 @@ export const API_VERSION = '0.1.0';
 
 /**
  * Builds the Hono app. Runtime-agnostic: the Node entry (server.ts) and tests
- * inject the DB; a future Workers entry can do the same.
+ * inject the DB; the Workers entry (worker.ts) builds one per request.
  */
 export function createApp(deps: AppDeps) {
   const app = new Hono<AppEnv>();
 
-  app.use('/api/*', cors({ origin: deps.config.corsOrigins, credentials: true, maxAge: 600 }));
+  app.use('/api/*', cors({ origin: deps.config.corsOrigins, credentials: true, maxAge: 7200 }));
   app.use('/api/*', async (c, next) => {
     c.set('deps', deps);
     await next();

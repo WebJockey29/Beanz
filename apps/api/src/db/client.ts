@@ -35,14 +35,11 @@ export interface DbOptions {
 
 export async function createDb(opts: DbOptions): Promise<DbHandle> {
   if (opts.databaseUrl) {
-    const { default: postgres } = await import('postgres');
-    const { drizzle } = await import('drizzle-orm/postgres-js');
+    const { createPostgres } = await import('./postgres');
     const { migrate } = await import('drizzle-orm/postgres-js/migrator');
-    // prepare:false keeps it compatible with poolers (Neon pooled / PgBouncer).
-    const client = postgres(opts.databaseUrl, { max: 5, prepare: false });
-    const db = drizzle(client, { schema });
+    const { client, db, typedDb } = createPostgres(opts.databaseUrl);
     return {
-      db: db as unknown as Db,
+      db: typedDb,
       kind: 'postgres',
       migrate: () => migrate(db, { migrationsFolder: migrationsFolder() }),
       close: () => client.end(),

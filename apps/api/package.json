@@ -10,9 +10,12 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "db:migrate": "tsx src/db/migrate.ts",
-    "db:generate": "drizzle-kit generate"
+    "db:generate": "drizzle-kit generate",
+    "dev:worker": "wrangler dev --local",
+    "build:worker": "wrangler deploy --dry-run --outdir dist/worker"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.10.0",
     "@beanz/model": "0.1.0",
     "@beanz/shared": "0.1.0",
     "@electric-sql/pglite": "0.5.17",
@@ -24,6 +27,7 @@
   },
   "devDependencies": {
     "drizzle-kit": "0.31.11",
-    "esbuild": "0.25.12"
+    "esbuild": "0.25.12",
+    "wrangler": "4.164.0"
   }
 }

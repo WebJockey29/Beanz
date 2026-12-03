@@ -594,7 +594,7 @@ contributions (bean prior, last shot, k source, taste). The current `toPredictio
 
 ---
 
-## 6. Label extraction fields (draft; schema and prompt land in `packages/model/src/extraction/` in Phase 3)
+## 6. Label extraction fields (draft below; **Extraction v1** shipped in Phase 3, §6.1)
 
 The vision model reads; it doesn't predict. Every field is nullable, with a per-field confidence of 0–1. Matches the
 `Bean` contract where it overlaps. New fields are marked *new* and need a contract change.
@@ -619,3 +619,60 @@ The vision model reads; it doesn't predict. Every field is nullable, with a per-
 | `isDecaf` *new* | boolean | Decaf runs faster |
 | `tastingNotes` | string[] | Weak roast-level proxy (fruity/floral → lighter; chocolate/nutty → darker) when the roast isn't stated |
 | `netWeightG` *new* | int | Expected shots per bag; scales the aging drift per shot |
+
+### 6.1 Extraction v1 (Phase 3, `packages/model/src/extraction/`)
+
+`import { BEAN_EXTRACTION } from '@beanz/model'` gives exactly
+`{ version: 1, jsonSchema, systemPrompt, userPrompt, normalise(raw, { today? }) }`.
+
+**Backend wiring.** Send `systemPrompt` (static, cacheable), the image and `userPrompt` with `{{today}}` replaced by the
+server date (`YYYY-MM-DD`). Use `jsonSchema` as a strict tool `input_schema` or as `output_config.format` (plain types,
+`enum`, `anyOf`, every property required, `additionalProperties: false`, no `$ref`, no numeric or string constraints; the
+ranges are enforced in `normalise`). Pass the result to `normalise(raw, { today })`; it also accepts the JSON string.
+`ExtractionValidationError` (exported) is thrown only for a broken envelope (not an object, `isCoffeeBag` or `fields`
+missing): map it to 502 `upstream_error`. Then `ScanResponse = { profile, confidence, mode: 'claude', warnings }` straight from the result.
+
+**Raw shape.** `{ isCoffeeBag, unreadable: reason[], labelLanguage, fields }`. Each of the 19 fields is
+`{ value, confidence 0–1, evidence }`, where `evidence` quotes the label text verbatim (original language) plus a short note when
+translated or derived. Enum fields use `"unknown"` and the other fields use `null` when the value isn't printed. The prompt forbids guessing: no
+fields filled from general knowledge of a roaster, region or name. Roast level comes only from roast words, a printed colour
+descriptor or roast scale, or a roast-degree number, and `roastLevel.basis` records which (`stated` / `colour_or_scale` /
+`roast_degree` / `none`). Dates are read in the label's locale. The most recent reading not after `today` is chosen, and a
+single unlabelled date goes to best-before if it is in the future. The prompt never copies or computes one date from the other.
+
+**`normalise` rules.** It validates against `jsonSchema` (a small built-in validator: no dependencies) and coerces
+`"medium-light"` to `medium_light`. A malformed field becomes empty with a warning, so the rest of the scan survives. It clamps
+confidences to [0, 1]. For altitude it converts ft to m, swaps min > max, reads an "m" value above 5000 as feet (confidence ≤ 0.5),
+and drops anything that is still above 5000 m. It **rejects roast dates after `today`**, flags roast dates more than 2 years old
+and a best-before that isn't after the roast date (confidence ≤ 0.5), and warns when the best-before has passed. A roast level
+with `basis: none` is capped at 0.5. When the roast level is unknown but an Agtron or Colorette number is printed, it derives the
+level (≥75 light, 65–74 medium-light, 55–64 medium, 45–54 medium-dark, <45 dark; confidence ≤ 0.7). When `isCoffeeBag` is false,
+everything is empty with confidence 0 and the first warning says so. `checkThis` lists the fields that **have a value**
+and confidence < 0.6 (the UI's "Check this").
+
+**Output:** `profile` (BeanDraft) + `confidence` (same keys), `extras` + `extrasConfidence` (fields not in the
+Bean contract yet), `evidence` per field, `checkThis`, `warnings`, and `bean: Partial<BeanFields>` (`source: 'scan'`,
+`extractionConfidence` = all confidences, `name`/`isDecaf` only when read).
+
+| Output field | From raw | Feeds prediction today (bean prior, §3.4) | Contract |
+|---|---|---|---|
+| `roastLevel` | `roastLevel` (+ `roastDegree` fallback) | **Yes**: intercept offset ±1 step, sd 1.5; fresh-bean CO₂ factor | Bean |
+| `roastDate` | `roastDate` | **Yes**: days since roast → freshness sd and noise multiplier | Bean |
+| `process` | `process` | **Yes**: natural +0.3, honey +0.15 (sd 0.5) | Bean |
+| `altitudeM` | `altitude` midpoint, m | **Yes**: −0.2 step / +500 m above 1500 m (sd 0.3) | Bean |
+| `isDecaf` | `isDecaf` | **Yes**: mean 0, sd 1 (widens the prior only) | Bean (optional) |
+| `roaster`, `name` | same | No; same-coffee / similar-bag key (Phase 4 retrieval) | Bean |
+| `origin`, `region`, `variety`, `tastingNotes` | same | No; similarity keys only | Bean |
+| `producer` | `producer` | No; similarity key | **new** |
+| `altitudeRangeM` | `altitude` | No; keeps the range uncertainty | **new** |
+| `species`, `robustaPct` | same | No (prior 0, sd 0.5 planned; Robusta degasses more) | **new** |
+| `roastDegree`, `roastDegreeScale` | `roastDegree` | Indirectly via the derived `roastLevel`; a continuous roast term later | **new** |
+| `roastLevelBasis` | `roastLevel.basis` | Not yet; planned: trust `stated` more than derived | **new** |
+| `bestBeforeDate` | `bestBefore` | No; planned age proxy when no roast date (roast ≈ BB − 6–12 months) | **new** |
+| `isBlend` | `isBlend` | No; planned: lower bean variance | **new** |
+| `intendedUse` | `brewMethod` | No; planned −0.5 step (sd 1) when roast is unknown and use is filter/omni | **new** |
+| `netWeightG` | `netWeightG` | No; planned: shots per bag for aging drift | **new** |
+
+Dropped from the draft: screen size (research §6.4), `components` (blend percentages per origin: rarely printed; revisit later).
+Tests: `test/extraction.test.ts` with fixtures in `test/fixtures/extraction.ts` (specialty bag, supermarket blend with only a best-before date,
+German label, non-coffee photo, partly unreadable label, altitude range in feet).

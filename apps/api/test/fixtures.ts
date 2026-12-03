@@ -3,6 +3,9 @@ import { BARISTA_EXPRESS_PRESET, machineFromPreset, type BagPush, type BeanPush,
 /** Full push records, as an offline client would hold them in IndexedDB. */
 export const machinePush = (over: Partial<MachinePush> = {}): MachinePush => ({
   ...machineFromPreset(BARISTA_EXPRESS_PRESET),
+  // Tests share one DB per file, so identical preset machines pushed with `cursor: null` would be
+  // merged as duplicates (machine-merge.test.ts). Opt in with `{ presetId: BARISTA_EXPRESS_PRESET.id }`.
+  presetId: null,
   id: crypto.randomUUID(),
   deletedAt: null,
   ...over,
