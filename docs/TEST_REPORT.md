@@ -5,6 +5,26 @@
 
 Owner: `e2e-tester`. Newest run first.
 
+## 2026-12-03: CI flake in "finish a bag" (axe on a fading toast): test-side fix
+
+- **Failure:** GitHub Actions job 143854666408 (push run, commit `ef3dd54`; the PR run of the same commit passed).
+  `[phone] polish-phase5.spec.ts:226` "finish → next-bag card → …" failed twice (with retry #1) at `expectAxeClean(page, 'Brew, next-bag card')`:
+  `serious color-contrast: .toast__action`.
+- **Root cause (test-side race, no product defect):** the toast "<bean> marked finished" (with its Undo button) enters with the
+  `rise-small` animation: 200 ms, opacity 0 → 1. axe computes contrast with the current opacity. When the steps between "toast visible"
+  and the axe call run fast (as on CI), axe audits the toast mid-fade. Freezing the animation with the Web Animations API showed: 0 ms =
+  hidden (skipped), **50 ms = `color-contrast` on `.toast > span, .toast__action`**, 100 ms onward = clean. At rest the toast passes.
+  4× CPU throttling alone does *not* reproduce it (0/20): throttling slows the steps, so the 200 ms fade is over before axe runs.
+- **Repro:** the same test with the toast fade stretched to 1.5 s (injected CSS) under 4× throttling: old helper **10/10 failed** with the
+  exact CI error.
+- **Fix (`e2e/web/polish-phase5.spec.ts`):** `expectAxeClean()` first awaits `animation.finished` for every finite animation on the page
+  (`document.getAnimations()`, infinite ones such as spinners skipped). No sleeps, assertions unchanged: the audit runs on the settled UI.
+- **Proof:** stretched-fade repro with the fix 10/10 passed; real CSS, `finish a bag` describe (2 tests) `--repeat-each 25`:
+  **50/50 at 4× throttling (4 workers)** and **50/50 unthrottled (6 workers)**; full `polish-phase5.spec.ts` 13/13; `tsc -p e2e` clean.
+  The repro specs were kept outside the repo.
+- **Latent risk:** `e2e/a11y/a11y.spec.ts` calls axe without this settle step (sheets fade, toasts rise). It hasn't flaked, but
+  the same helper should move to `e2e/support` and be used there too.
+
 ## 2026-12-02: Phase 5 polish: scan-later retry, edit a bean, finish a bag, per-record sync problems, install hint
 
 - **Commit:** `80714d3`, plus the uncommitted e2e changes from this round: new `e2e/web/polish-phase5.spec.ts` (13 tests), 2 Phase 5
