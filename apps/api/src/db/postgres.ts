@@ -1,6 +1,12 @@
-// Postgres (postgres.js) connection for production: used by the Node entry, `db:migrate` and the
-// Workers entry. No node: imports here, so the Worker bundle stays small. On Workers, postgres.js
-// picks its `workerd` build (TCP via cloudflare:sockets, needs the `nodejs_compat` flag).
+// Postgres (postgres.js) connection for production: used by the Vercel function, the Node entry,
+// `db:migrate` and the Workers entry. No node: imports here, so the Worker bundle stays small. On
+// Workers, postgres.js picks its `workerd` build (TCP via cloudflare:sockets, `nodejs_compat`).
+//
+// Supabase: the app connects through the transaction pooler (Supavisor, port 6543). That is safe
+// for everything we do: prepare:false (no named prepared statements, which a transaction pooler
+// can't keep), every multi-statement unit is one transaction, and the per-user lock is the
+// transaction-scoped pg_advisory_xact_lock (db/lock.ts). No session state (SET, LISTEN, session
+// advisory locks, temp tables) is used anywhere. Migrations use the session pooler (5432) instead.
 import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import type { Db } from './client';
@@ -13,6 +19,9 @@ import * as schema from './schema';
  */
 const LIBPQ_ONLY = ['channel_binding', 'gssencmode', 'sslcert', 'sslkey', 'sslrootcert', 'sslcrl', 'sslsni'];
 
+/** Supabase hosts (pooler `*.pooler.supabase.com`, direct `db.<ref>.supabase.co`). */
+const isSupabaseHost = (host: string) => /(^|\.)supabase\.(com|co)$/i.test(host);
+
 export function normalizeDatabaseUrl(databaseUrl: string): string {
   let url: URL;
   try {
@@ -21,6 +30,9 @@ export function normalizeDatabaseUrl(databaseUrl: string): string {
     throw new Error('DATABASE_URL is not a valid postgres:// URL'); // never echo the value (password)
   }
   for (const p of LIBPQ_ONLY) url.searchParams.delete(p);
+  // Supabase's dashboard strings carry no sslmode, and postgres.js only uses TLS when asked.
+  // Supabase accepts TLS on every endpoint, so never send the password in clear text there.
+  if (isSupabaseHost(url.hostname) && !url.searchParams.has('sslmode')) url.searchParams.set('sslmode', 'require');
   return url.toString();
 }
 
@@ -30,7 +42,7 @@ export interface PostgresOptions {
 }
 
 export function createPostgres(databaseUrl: string, opts: PostgresOptions = {}) {
-  // prepare:false keeps it compatible with poolers (Neon pooled endpoint / PgBouncer).
+  // prepare:false keeps it compatible with transaction poolers (Supavisor, PgBouncer, Neon pooled).
   const client = postgres(normalizeDatabaseUrl(databaseUrl), {
     max: opts.max ?? 5,
     prepare: false,

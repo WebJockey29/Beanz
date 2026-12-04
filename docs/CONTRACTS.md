@@ -559,13 +559,21 @@ never merges.
 - `apps/api/src/middleware/auth.ts` runs on every `/api/*` request and sets `c.get('userId')`.
   With `AUTH_MODE=dev` (local dev, tests) it is the fixed dev user
   `00000000-0000-4000-8000-000000000001`.
-- **`AUTH_MODE=token` [implemented]** (the deployed Worker; it refuses `dev`): every `/api/*`
+- **`AUTH_MODE=token` [implemented]** (every deployment: the Vercel function, or the alternative
+  Worker; both refuse `dev`): every `/api/*`
   request except `GET /api/health` and CORS preflights must send
-  `Authorization: Bearer <APP_ACCESS_TOKEN>` (a ≥ 32-char random Worker secret, compared in
+  `Authorization: Bearer <APP_ACCESS_TOKEN>` (a ≥ 32-char random secret env var, compared in
   constant time). A valid token acts as the owner (same user id as above), so no data moves when
   it is switched on. Otherwise `401 { error: { code: 'unauthorized', message: 'Missing access token' | 'Invalid access token' } }`
   with `WWW-Authenticate: Bearer` (CORS headers included, so the browser can read it). Rotating
   the token = changing the secret and redeploying; every device then re-enters it.
+- **Where the API lives [changed 2026-12-04, Vercel]:** production serves the web app and the API
+  from **one origin** (`https://<project>.vercel.app`, API under `/api/*`). The web build sets no
+  `VITE_API_URL` / `VITE_API_BASE_URL`, so the client calls relative `/api/...` exactly as in dev
+  (Vite proxy) and no CORS preflight happens. The variables still work for a split deployment
+  (the alternative Workers host). Nothing else changed for the client: same endpoints, same
+  bearer token, same one-time `#token=` link. Unknown `/api/*` paths answer the JSON 404, never
+  the app shell; any other path (e.g. `/beans/123`) serves the app shell.
 
 **Client (web) part of token mode, for `frontend-ux`:**
 

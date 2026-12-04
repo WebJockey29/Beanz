@@ -34,6 +34,9 @@ const common = () => ({
   seq: bigint('seq', { mode: 'number' }).notNull().default(nextSeq),
 });
 
+// Row-level security is ENABLED on every table, with no policies: roles other than the table
+// owner (Supabase's `anon` / `authenticated`, i.e. the Data API with the public anon key) can read
+// or write nothing. The API connects as the owner, which RLS doesn't restrict (not FORCEd).
 export const machines = pgTable(
   'machines',
   {
@@ -62,7 +65,7 @@ export const machines = pgTable(
     mergedIntoId: uuid('merged_into_id'),
   },
   (t) => [index('machines_user_seq_idx').on(t.userId, t.seq)],
-);
+).enableRLS();
 
 export const beans = pgTable(
   'beans',
@@ -96,7 +99,7 @@ export const beans = pgTable(
     netWeightG: integer('net_weight_g'),
   },
   (t) => [index('beans_user_seq_idx').on(t.userId, t.seq), index('beans_user_created_idx').on(t.userId, t.createdAt)],
-);
+).enableRLS();
 
 export const bags = pgTable(
   'bags',
@@ -116,7 +119,7 @@ export const bags = pgTable(
     index('bags_machine_idx').on(t.machineId),
     index('bags_user_created_idx').on(t.userId, t.createdAt),
   ],
-);
+).enableRLS();
 
 export const shots = pgTable(
   'shots',
@@ -146,7 +149,7 @@ export const shots = pgTable(
     index('shots_machine_idx').on(t.machineId),
     index('shots_user_pulled_idx').on(t.userId, t.pulledAt),
   ],
-);
+).enableRLS();
 
 export const tables = { machines, beans, bags, shots } as const;
 
@@ -162,5 +165,5 @@ export const scanUsage = pgTable(
     count: integer('count').notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.userId, t.day] })],
-);
+).enableRLS();
 export { nextSeq };

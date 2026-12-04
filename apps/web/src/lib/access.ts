@@ -6,8 +6,9 @@
  */
 
 /**
- * Absolute Worker URL in production (`VITE_API_URL`, or `VITE_API_BASE_URL` as set by the deploy
- * workflow). Empty = same origin: the Vite dev proxy forwards `/api` in dev and tests.
+ * Optional absolute API URL (`VITE_API_URL` or `VITE_API_BASE_URL`), only needed when the API is
+ * hosted on a different origin (e.g. the Cloudflare Workers alternative). Empty = same origin: the
+ * default on Vercel, and the Vite dev proxy forwards `/api` in dev and tests.
  */
 export const API_BASE_URL = (
   ((import.meta.env.VITE_API_URL as string | undefined) || (import.meta.env.VITE_API_BASE_URL as string | undefined) || '') as string

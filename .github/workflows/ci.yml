@@ -40,8 +40,9 @@ jobs:
       - name: Build web + api
         run: npm run build
 
-      # Phase 2: the Cloudflare Worker bundle builds (wrangler deploy --dry-run; no account, no secrets).
-      - name: Build API Worker (dry run)
+      # Alternative host (not deployed by default): the Cloudflare Worker bundle still builds
+      # (wrangler deploy --dry-run; no account, no secrets).
+      - name: Build API Worker (dry run, alternative host)
         run: npm run build:worker -w @beanz/api
 
       - name: Model eval (baseline table, informational)
@@ -65,17 +66,20 @@ jobs:
             test-results/
           retention-days: 14
 
-  # Phase 2: the API Worker entry (apps/api/src/worker.ts) under workerd (`wrangler dev --local`)
-  # against a real Postgres 16, in AUTH_MODE=token, checked by apps/api/scripts/smoke.mjs
-  # (health, 401s, CORS preflight, REST + sync writes, learnedParams refresh, duplicate merge).
-  # Throwaway database and test-only token: no repository secrets are used.
-  worker-smoke:
+  # The Vercel deployment as built for production (`npm run build:vercel`: Build Output API with the
+  # bundled API function), served on one origin by apps/api/scripts/serve-vercel.mjs, in
+  # AUTH_MODE=token, against a real Postgres 16 behind PgBouncer in TRANSACTION mode (what Supabase's
+  # pooler on port 6543 is). Migrations go over the direct connection (DIRECT_DATABASE_URL), like
+  # production. Checked by apps/api/scripts/smoke.mjs (app shell, SPA deep link, service worker,
+  # 401s, REST + sync writes, learnedParams refresh, duplicate merge). Throwaway database and
+  # test-only token: no repository secrets are used.
+  vercel-smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     env:
       CI: 'true'
-      WRANGLER_SEND_METRICS: 'false'
-      DATABASE_URL: postgres://beanz:beanz@127.0.0.1:5432/beanz
+      DIRECT_DATABASE_URL: postgres://beanz:beanz@127.0.0.1:5432/beanz
+      DATABASE_URL: postgres://beanz:beanz@127.0.0.1:6543/beanz
       SMOKE_TOKEN: ci-only-access-token-0123456789abcdef0123456789
     services:
       postgres:
@@ -102,30 +106,54 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Migrate the database
+      - name: PgBouncer in transaction mode (stands in for Supabase's transaction pooler)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq pgbouncer
+          mkdir -p "$RUNNER_TEMP/pgb"
+          printf '"beanz" "beanz"\n' > "$RUNNER_TEMP/pgb/users.txt"
+          cat > "$RUNNER_TEMP/pgb/pgbouncer.ini" <<INI
+          [databases]
+          beanz = host=127.0.0.1 port=5432 dbname=beanz
+          [pgbouncer]
+          listen_addr = 127.0.0.1
+          listen_port = 6543
+          auth_type = plain
+          auth_file = $RUNNER_TEMP/pgb/users.txt
+          pool_mode = transaction
+          default_pool_size = 3
+          max_prepared_statements = 0
+          logfile = $RUNNER_TEMP/pgb/pgbouncer.log
+          pidfile = $RUNNER_TEMP/pgb/pgbouncer.pid
+          unix_socket_dir =
+          INI
+          pgbouncer -d "$RUNNER_TEMP/pgb/pgbouncer.ini"
+          for i in $(seq 1 20); do pg_isready -h 127.0.0.1 -p 6543 && exit 0; sleep 1; done
+          cat "$RUNNER_TEMP/pgb/pgbouncer.log"; exit 1
+
+      - name: Migrate the database (direct connection)
         run: npm run db:migrate
 
-      - name: Start the Worker locally (wrangler dev --local)
-        working-directory: apps/api
+      - name: Build the Vercel output
+        run: npm run build:vercel
+
+      - name: Serve it (one origin, Vercel routes, bundled function)
         run: |
-          npx wrangler dev --local --port 8788 \
-            --var "DATABASE_URL:$DATABASE_URL" \
-            --var "APP_ACCESS_TOKEN:$SMOKE_TOKEN" \
-            --var "CORS_ORIGINS:http://localhost:5174" > wrangler-dev.log 2>&1 &
-          for i in $(seq 1 60); do
-            curl -sf http://localhost:8788/api/health && exit 0
+          APP_ACCESS_TOKEN="$SMOKE_TOKEN" AUTH_MODE=token VISION_MODE=mock PORT=3000 \
+            node apps/api/scripts/serve-vercel.mjs > vercel-preview.log 2>&1 &
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:3000/api/health && exit 0
             sleep 1
           done
-          cat wrangler-dev.log
+          cat vercel-preview.log
           exit 1
 
-      - name: Smoke test the Worker
+      - name: Smoke test through the transaction pooler
         env:
-          SMOKE_URL: http://localhost:8788
           SMOKE_WRITE: '1'
-          SMOKE_ORIGIN: http://localhost:5174
-        run: node apps/api/scripts/smoke.mjs
+        run: node apps/api/scripts/smoke.mjs http://localhost:3000
 
-      - name: Worker log
+      - name: Logs
         if: always()
-        run: cat apps/api/wrangler-dev.log || true
+        run: |
+          cat vercel-preview.log || true
+          cat "$RUNNER_TEMP/pgb/pgbouncer.log" || true
