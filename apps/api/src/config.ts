@@ -12,6 +12,11 @@ const EnvSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(8787),
   /** Postgres connection string (production). When unset, PGlite is used. */
   DATABASE_URL: z.string().optional(),
+  /**
+   * Postgres connection for migrations only (`npm run db:migrate`), when the app's DATABASE_URL goes
+   * through a transaction pooler. Supabase: the Session pooler string (port 5432). Unset: DATABASE_URL.
+   */
+  DIRECT_DATABASE_URL: z.string().optional(),
   /** PGlite data directory. Unset or 'memory://' = in-memory (data lost on exit). */
   PGLITE_DATA_DIR: z.string().default('./.data/pglite'),
   /** Apply pending migrations on server start. Default: on for PGlite, off for Postgres. */
@@ -49,6 +54,7 @@ export type Config = {
   nodeEnv: string;
   port: number;
   databaseUrl: string | undefined;
+  directDatabaseUrl: string | undefined;
   pgliteDataDir: string | undefined;
   migrateOnStart: boolean;
   corsOrigins: string[];
@@ -89,6 +95,7 @@ export function loadConfig(env: Record<string, unknown> = process.env): Config {
     nodeEnv: e.NODE_ENV,
     port: e.PORT,
     databaseUrl: e.DATABASE_URL,
+    directDatabaseUrl: e.DIRECT_DATABASE_URL,
     pgliteDataDir: dataDir,
     migrateOnStart: e.MIGRATE_ON_START ?? !e.DATABASE_URL,
     corsOrigins: e.CORS_ORIGINS.split(',')

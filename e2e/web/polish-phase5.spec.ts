@@ -27,9 +27,27 @@ async function serverPull(api: IsolatedApi) {
 
 const expectSynced = (page: Page) => expect(page.getByTestId('sync-status')).toHaveAttribute('data-phase', 'synced', { timeout: 20_000 });
 
-/** No critical or serious axe violations (WCAG 2.x A/AA) on what is on screen now. */
+/**
+ * Waits until every finite CSS animation/transition on the page has finished (infinite ones such as
+ * spinners are ignored). axe computes colour contrast with the current opacity, so auditing a toast
+ * during its 200 ms `rise-small` fade-in (opacity 0 → 1) reports a contrast failure that no user ever
+ * sees at rest (CI flake, 2026-12-02: "serious color-contrast: .toast__action"; see docs/TEST_REPORT.md).
+ */
+async function settleAnimations(page: Page) {
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+        .map((a) => a.finished.catch(() => undefined)),
+    ),
+  );
+}
+
+/** No critical or serious axe violations (WCAG 2.x A/AA) on what is on screen now, once it has settled. */
 async function expectAxeClean(page: Page, what: string) {
-  const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+  await settleAnimations(page);
+  const r =await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
   const bad = r.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious');
   const minor = r.violations.filter((v) => !bad.includes(v)).map((v) => `${v.impact} ${v.id}`);
   if (minor.length) console.log(`[axe] ${what}: ${minor.join('; ')}`);

@@ -1,5 +1,9 @@
-// Cloudflare Workers entry: `wrangler dev` / `wrangler deploy` (see apps/api/wrangler.toml).
-// The same Hono app as the Node entry (server.ts), with Postgres (Neon) via postgres.js over TCP.
+// Per-request serverless entry, shared by two platforms:
+//  - Vercel (the documented deployment): apps/api/src/vercel.ts wraps `createWorker` for the
+//    Node.js runtime, with Supabase Postgres through its transaction pooler.
+//  - Cloudflare Workers (kept as an alternative, not deployed by default): this file's default
+//    export, `wrangler dev` / `wrangler deploy` (see apps/api/wrangler.toml).
+// The same Hono app as the Node entry (server.ts), with Postgres via postgres.js over TCP.
 //
 // Workers forbid sharing a socket between requests, so each request opens its own connection
 // (max 1) and closes it once the response and any background work (learnedParams refresh, run
@@ -10,9 +14,11 @@ import { loadConfig, type Config } from './config';
 import { createPostgres } from './db/postgres';
 import type { Db } from './db/client';
 
-/** Worker vars + secrets (wrangler.toml [vars], `wrangler secret put`, or .dev.vars locally). */
+/** Env vars + secrets (Vercel project env, or wrangler.toml [vars] / secrets / .dev.vars). */
 export interface WorkerEnv {
   DATABASE_URL?: string;
+  /** Migrations only (`npm run db:migrate`); the request path never uses it. */
+  DIRECT_DATABASE_URL?: string;
   APP_ACCESS_TOKEN?: string;
   AUTH_MODE?: string;
   CORS_ORIGINS?: string;
@@ -23,7 +29,7 @@ export interface WorkerEnv {
   VISION_TIMEOUT_MS?: string;
   SCAN_DAILY_LIMIT?: string;
   SCAN_MAX_BYTES?: string;
-  /** Local `wrangler dev` only: '1' permits AUTH_MODE=dev (no token). Never set it in production. */
+  /** Local runs only: '1' permits AUTH_MODE=dev (no token). Never set it in a deployment. */
   ALLOW_DEV_AUTH?: string;
 }
 
@@ -59,7 +65,7 @@ export function createWorker(connect: Connect = connectPostgres) {
     try {
       config = loadConfig({ ...env, NODE_ENV: 'production' } as Record<string, unknown>);
       if (config.authMode === 'dev' && env.ALLOW_DEV_AUTH !== '1')
-        config = new Error('AUTH_MODE=dev is refused on a deployed Worker; use AUTH_MODE=token');
+        config = new Error('AUTH_MODE=dev is refused on a deployment; use AUTH_MODE=token');
       else if (!config.databaseUrl) config = new Error('DATABASE_URL is not set');
     } catch (err) {
       // Zod issues name the variable, never its value.

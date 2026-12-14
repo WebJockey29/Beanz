@@ -1,7 +1,9 @@
-# Cloudflare Worker for the Beanz API. Deployed by .github/workflows/deploy.yml (see docs/HOSTING.md).
-# No secrets in this file. Secrets are set on the Worker (the deploy workflow copies them from
-# GitHub Actions secrets with `wrangler secret bulk`):
-#   DATABASE_URL       Neon connection string (pooled endpoint, ?sslmode=require)
+# ALTERNATIVE HOST, not the documented deployment (that is Vercel + Supabase: docs/HOSTING.md).
+# Cloudflare Worker for the Beanz API. Nothing deploys it automatically; CI only checks that it
+# builds (`npm run build:worker`). To use it: `wrangler deploy` with the secrets below, then build
+# the web app with VITE_API_BASE_URL=<worker URL> and add the web origin to CORS_ORIGINS.
+# No secrets in this file. Secrets are set on the Worker (`wrangler secret put`):
+#   DATABASE_URL       Postgres connection string (a transaction pooler is fine: prepare:false)
 #   APP_ACCESS_TOKEN   long random owner token (AUTH_MODE=token)
 #   ANTHROPIC_API_KEY  label scanning (VISION_MODE=claude); without it /api/scan answers 503
 #                      `scan_not_configured` and the app offers manual entry
@@ -21,8 +23,7 @@ VISION_MODE = "claude"
 # Optional: VISION_MODEL (default claude-opus-5-5), VISION_EFFORT (default low), VISION_TIMEOUT_MS (30000).
 # Real scans per user per UTC day (cost guard).
 SCAN_DAILY_LIMIT = "50"
-# Browser origins allowed by CORS. The deploy workflow replaces this with the Pages origin
-# (`--var CORS_ORIGINS:https://<project>.pages.dev`). Add a custom domain here or in the workflow.
+# Browser origins allowed by CORS (the web app's origin when it is served from elsewhere).
 CORS_ORIGINS = "http://localhost:5174"
 SCAN_MAX_BYTES = "8388608"
 

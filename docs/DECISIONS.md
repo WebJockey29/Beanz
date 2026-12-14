@@ -2,6 +2,15 @@
 
 Newest first. Each entry records the decision, the reasoning, and who decided.
 
+## 2026-12-04: Hosting switched to Vercel + Supabase (owner)
+
+The owner already uses **Supabase** (for another project) and **Vercel**. Beanz will use them instead of Cloudflare + Neon:
+- **Database:** Postgres on Supabase, kept separate from the owner's other project. That means a new Supabase project if the free plan has a slot, otherwise a dedicated `beanz` schema. The backend decides and documents the trade-off.
+- **Hosting:** one Vercel project serves the web app and the API (Hono via a Vercel Function) from the **same address**, so no CORS or separate API URL is needed.
+- The Cloudflare Workers entry stays in the code as an alternative but is no longer the documented path. The phase 2 Workers/Neon decision is superseded.
+- **Outcome (backend, verified locally):** a **new Supabase project `beanz`**, not a schema. The migrations and Drizzle's migration table assume `public`, so a shared project would mix the two apps. If no free project slot is available, the fallback is a free Neon project. The app runs through Supabase's transaction pooler (port 6543, `prepare: false`, transaction-scoped advisory lock). It was tested through PgBouncer in transaction mode, including 60 concurrent writes. Migrations run from GitHub Actions over the **session pooler** (`DIRECT_DATABASE_URL`). Row-level security is on with no policies (migration 0006), so Supabase's public key can't reach the data. Vercel "Deployment Checks" make production wait for the migration.
+- **Commercial note:** Vercel Hobby is non-commercial only. Move to Vercel Pro before selling.
+
 ## 2026-12-02: Scanning model (owner)
 
 Use **Claude Opus 5.5** for label reading for now (the current default `VISION_MODEL`), to judge scan accuracy. Switch to **Haiku 5.5** later for about 10× lower cost, once a few real scans show whether it reads labels well enough. That's a one-setting change (`VISION_MODEL`), with no code changes.
